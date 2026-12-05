@@ -61,29 +61,47 @@ jobs:
             clang pahole perl python rustup rust-bindgen curl
 
           useradd --create-home builder
-          install -d -o builder -g builder /build
+          install -d -o builder -g builder /build /build/packages
           install -o builder -g builder -m644 \
             /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch /build/
           cd /build
 
+          cp /etc/makepkg.conf /build/makepkg-ci.conf
+          cat >> /build/makepkg-ci.conf <<'CONFIG'
+
+          PKGDEST=/build/packages
+          PKGEXT='.pkg.tar.zst'
+          CONFIG
+
           runuser -u builder -- rustup toolchain install 1.93.1 \
             --profile minimal --component rust-src
-          runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" \
-            makepkg --noconfirm --log
-          install -m644 ./*.pkg.tar.zst /output/
 
+          expected_packages=$(runuser -u builder -- \
+            makepkg --config /build/makepkg-ci.conf --packagelist)
+          printf 'Expected package paths:\n%s\n' "$expected_packages"
+
+          kernel=$(grep -Ex '/build/packages/linux-asahi-lts-[0-9][^/]*-aarch64\.pkg\.tar\.zst' \
+            <<< "$expected_packages")
+          headers=$(grep -Ex '/build/packages/linux-asahi-lts-headers-[^/]+-aarch64\.pkg\.tar\.zst' \
+            <<< "$expected_packages")
+
+          runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" \
+            makepkg --config /build/makepkg-ci.conf --noconfirm --log
+
+          ls -lh /build/packages
+          test -s "$kernel"
+          test -s "$headers"
+
+          bsdtar -tf "$kernel" > /build/kernel-files.txt
+          bsdtar -tf "$headers" > /build/header-files.txt
+          grep -E '^(\./)?usr/lib/modules/[^/]+/vmlinuz$' /build/kernel-files.txt
+          grep -E '^(\./)?usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' /build/kernel-files.txt
+          grep -E '^(\./)?usr/lib/modules/[^/]+/build/Module\.symvers$' /build/header-files.txt
+          bsdtar -xOf "$kernel" .PKGINFO | grep -Fx 'arch = aarch64'
+
+          install -m644 "$kernel" "$headers" /output/
           cd /output
-          kernel=(linux-asahi-lts-[0-9]*-aarch64.pkg.tar.zst)
-          headers=(linux-asahi-lts-headers-*-aarch64.pkg.tar.zst)
-          test -f "${kernel[0]}"
-          test -f "${headers[0]}"
-          bsdtar -tf "${kernel[0]}" > kernel-files.txt
-          bsdtar -tf "${headers[0]}" > header-files.txt
-          grep -E '^usr/lib/modules/[^/]+/vmlinuz$' kernel-files.txt
-          grep -E '^usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' kernel-files.txt
-          grep -E '^usr/lib/modules/[^/]+/build/Module\.symvers$' header-files.txt
-          bsdtar -xOf "${kernel[0]}" .PKGINFO | grep -Fx 'arch = aarch64'
-          sha256sum -- *.pkg.tar.zst > SHA256SUMS
+          sha256sum -- "${kernel##*/}" "${headers##*/}" > SHA256SUMS
           BUILD
 
       - name: Verify packages on the runner
