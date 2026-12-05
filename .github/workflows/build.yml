@@ -28,6 +28,7 @@ jobs:
           persist-credentials: false
 
       - name: Bootstrap native Arch Linux ARM
+        shell: bash
         run: |
           set -euo pipefail
           curl --retry 4 -fsSL \
@@ -35,20 +36,25 @@ jobs:
             docker import --platform linux/arm64 - asahi-lts-build:local
 
       - name: Compile and package
+        shell: bash
         env:
           BUILD_JOBS: ${{ inputs.jobs || '2' }}
         run: |
           set -euo pipefail
           [[ "$BUILD_JOBS" =~ ^[1-8]$ ]]
-          mkdir -p output
-          docker run --rm --platform linux/arm64 \
-            -e BUILD_JOBS -v "$PWD:/recipe:ro" -v "$PWD/output:/output" \
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          docker run --rm -i --platform linux/arm64 \
+            -e BUILD_JOBS \
+            -v "$GITHUB_WORKSPACE:/recipe:ro" \
+            -v "$GITHUB_WORKSPACE/output:/output" \
             asahi-lts-build:local /bin/bash -se <<'BUILD'
           set -euo pipefail
           test "$(uname -m)" = aarch64
 
           sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
-          printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist
+          printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' \
+            > /etc/pacman.d/mirrorlist
           pacman-key --init
           pacman-key --populate archlinuxarm
           pacman -Syu --needed --noconfirm base-devel bc cpio dtc git kmod libelf \
@@ -59,9 +65,11 @@ jobs:
           install -o builder -g builder -m644 \
             /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch /build/
           cd /build
+
           runuser -u builder -- rustup toolchain install 1.93.1 \
             --profile minimal --component rust-src
-          runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" makepkg --noconfirm --log
+          runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" \
+            makepkg --noconfirm --log
           install -m644 ./*.pkg.tar.zst /output/
 
           cd /output
@@ -78,11 +86,20 @@ jobs:
           sha256sum -- *.pkg.tar.zst > SHA256SUMS
           BUILD
 
-      - uses: actions/upload-artifact@v4
+      - name: Verify packages on the runner
+        shell: bash
+        working-directory: output
+        run: |
+          set -euo pipefail
+          ls -lh
+          sha256sum -c SHA256SUMS
+
+      - name: Upload kernel and headers
+        uses: actions/upload-artifact@v4
         with:
           name: linux-asahi-lts-aarch64
           path: |
-            output/*.pkg.tar.zst
-            output/SHA256SUMS
+            ${{ github.workspace }}/output/*.pkg.tar.zst
+            ${{ github.workspace }}/output/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
