@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.66
-pkgrel=2
+pkgrel=3
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -15,10 +15,12 @@ _srcname=linux-$pkgver
 source=("https://cdn.kernel.org/pub/linux/kernel/v6.x/$_srcname.tar.xz"
         "asahi-$pkgver.patch"
         asahi-macsmc-macos27.patch
+        asahi-dart-dma-aperture.patch
         config)
 sha256sums=('ec20b4abccab56c0656ae93aa869d650b3436edb6a88cf557b66fb44911811a9'
             '61c9a61edeebee36332a73b03df8da83e5a13fb95545de6c889bef055e11fdf8'
             'b59d8e34d66df57294ef487c2b9c6b7306f2c0b40f3a30f00090495ae0a98ea7'
+            '65db3510db30e318e170467a0d834cece188867cb36a5c81acc5c3c894b29a5a'
             '3f54f64359265f68854b165fe1344f1695bcb661f286276b7143ac6098972d84')
 
 export KBUILD_BUILD_HOST=archlinux
@@ -35,6 +37,7 @@ prepare() {
   # Adapt Sasha Finkelstein's macOS 27 SMC firmware support from Linux 7.1.13.
   # An unreadable BCF0 key does not itself indicate a critically low battery.
   git apply "../asahi-macsmc-macos27.patch"
+  git apply "../asahi-dart-dma-aperture.patch"
 
   # Linux 6.18.66 exposes DMA directions as associated constants.
   sed -i 's/bindings::dma_data_direction_DMA_TO_DEVICE/bindings::dma_data_direction::DMA_TO_DEVICE/g' \
@@ -190,7 +193,7 @@ package_linux-asahi-lts-headers() {
       application/x-executable\;*)
         strip -v $STRIP_BINARIES "$file" ;;
       application/x-pie-executable\;*)
-        strip -v $STRIP_BINARIES "$file" ;;
+        strip -v $STRIP_SHARED "$file" ;;
     esac
   done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
 

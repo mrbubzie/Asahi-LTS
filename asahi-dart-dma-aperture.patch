@@ -1,0 +1,129 @@
+From: Janne Grunau <j@jannau.net>
+Subject: iommu: apple-dart: support device-specific DMA apertures
+
+Adapt the five-cell DMA aperture support from Asahi Linux 7.3.7 to
+the 6.18 DART driver. Keep the downstream legacy provider property for
+older device trees. Use the consumer aperture when setting up the
+paging domain so the DCP can map firmware buffers and allocate DMA in
+the address range described by newer device trees.
+
+--- a/drivers/iommu/apple-dart.c
++++ b/drivers/iommu/apple-dart.c
+@@ -27,6 +27,7 @@
+ #include <linux/of_address.h>
+ #include <linux/of_iommu.h>
+ #include <linux/of_platform.h>
++#include <linux/overflow.h>
+ #include <linux/pci.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+@@ -297,6 +298,8 @@
+ 	u32 locked : 1;
+ 
+ 	struct apple_dart_stream_map stream_maps[MAX_DARTS_PER_DEVICE];
++	dma_addr_t dma_min;
++	dma_addr_t dma_max;
+ };
+ 
+ /*
+@@ -697,7 +700,7 @@
+ {
+ 	struct apple_dart *dart = cfg->stream_maps[0].dart;
+ 	struct io_pgtable_cfg pgtbl_cfg;
+-	dma_addr_t dma_max = dart->dma_max;
++	dma_addr_t dma_max = cfg->dma_max;
+ 	u32 ias = min_t(u32, dart->ias, fls64(dma_max));
+ 	int ret = 0;
+ 	int i, j;
+@@ -749,9 +752,9 @@
+ 			} else if (ias > 36) {
+ 				dev_info(dart->dev, "Limited to ias=36 due to lock\n");
+ 				pgtbl_cfg.ias = 36;
+-				if (dart->dma_min == 0 && dma_max == DMA_BIT_MASK(dart->ias)) {
++				if (cfg->dma_min == 0 && dma_max == DMA_BIT_MASK(dart->ias)) {
+ 					dma_max = DMA_BIT_MASK(pgtbl_cfg.ias);
+-				} else if ((dart->dma_min ^ dma_max) & ~DMA_BIT_MASK(36)) {
++				} else if ((cfg->dma_min ^ dma_max) & ~DMA_BIT_MASK(36)) {
+ 					dev_err(dart->dev,
+ 						"Invalid DMA range for locked 3-level PT\n");
+ 					ret = -ENOMEM;
+@@ -776,7 +779,7 @@
+ 		dart_domain->mask = DMA_BIT_MASK(min_t(u32, dart->ias, 47));
+ 
+ 	dart_domain->domain.pgsize_bitmap = pgtbl_cfg.pgsize_bitmap;
+-	dart_domain->domain.geometry.aperture_start = dart->dma_min;
++	dart_domain->domain.geometry.aperture_start = cfg->dma_min;
+ 	dart_domain->domain.geometry.aperture_end = dma_max;
+ 	dart_domain->domain.geometry.force_aperture = true;
+ 
+@@ -992,14 +995,50 @@
+ 	struct platform_device *iommu_pdev = of_find_device_by_node(args->np);
+ 	struct apple_dart *dart = platform_get_drvdata(iommu_pdev);
+ 	struct apple_dart *cfg_dart;
++	dma_addr_t dma_max = dart->dma_max;
++	dma_addr_t dma_min = dart->dma_min;
+ 	int i, sid;
+ 
+ 	put_device(&iommu_pdev->dev);
+ 
+-	if (args->args_count != 1)
++	if (args->args_count != 1 && args->args_count != 5)
+ 		return -EINVAL;
++
+ 	sid = args->args[0];
+ 
++	if (args->args_count == 5) {
++		dma_addr_t length = ((dma_addr_t)args->args[3] << 32) | args->args[4];
++
++		if (!length)
++			return -EINVAL;
++
++		if (dma_min != 0 || dma_max != DMA_BIT_MASK(dart->ias))
++			dev_err(dev, "still using legacy \"apple,dma-range\" property\n");
++
++		dma_min = ((dma_addr_t)args->args[1] << 32) | args->args[2];
++
++		if (!IS_ALIGNED(dma_min, dart->pgsize) ||
++		    !IS_ALIGNED(length, dart->pgsize)) {
++			dev_err(dev, "Unaligned DMA window %pad, %pad (0x%x)\n",
++				&dma_min, &length, dart->pgsize);
++			return -EINVAL;
++		}
++		if (check_add_overflow(dma_min, length - 1, &dma_max)) {
++			dev_err(dev, "DMA window length (%pad) overflows range for start %pad\n",
++				&length, &dma_min);
++			return -EINVAL;
++		}
++
++		/*
++		 * Ensure that the DMA window does not exceed the DART's ias.
++		 */
++		if ((dma_min ^ dma_max) & ~DMA_BIT_MASK(dart->ias)) {
++			dev_err(dev, "Invalid DMA window for ias=%d\n",
++				dart->ias);
++			return -EINVAL;
++		}
++	}
++
+ 	if (!cfg) {
+ 		cfg = kzalloc(sizeof(*cfg), GFP_KERNEL);
+ 		if (!cfg)
+@@ -1008,6 +1047,18 @@
+ 		cfg->supports_bypass = true;
+ 		/* Will be ORed with DART capabilities*/
+ 		cfg->locked = false;
++		/* Will be merged with other DARTs to the common range. */
++		cfg->dma_min = dma_min;
++		cfg->dma_max = dma_max;
++	} else {
++		if (dma_min >= cfg->dma_max || cfg->dma_min >= dma_max) {
++			dev_err(dev, "non-overlapping DMA windows: %pad..%pad, %pad..%pad\n",
++				&dma_min, &dma_max,
++				&cfg->dma_min, &cfg->dma_max);
++			return -EINVAL;
++		}
++		cfg->dma_min = max(dma_min, cfg->dma_min);
++		cfg->dma_max = min(dma_max, cfg->dma_max);
+ 	}
+ 	dev_iommu_priv_set(dev, cfg);
+ 
