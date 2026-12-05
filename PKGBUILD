@@ -34,6 +34,12 @@ prepare() {
   sed -i 's/bindings::dma_data_direction_DMA_TO_DEVICE/bindings::dma_data_direction::DMA_TO_DEVICE/g' \
     drivers/soc/apple/sep.rs
 
+  # Match the Linux 6.18.66 DRM ioctl callback signatures.
+  sed -i \
+    -e 's/data: &uapi::drm_asahi_get_params,/data: \&mut uapi::drm_asahi_get_params,/' \
+    -e 's/data: &uapi::drm_asahi_vm_bind,/data: \&mut uapi::drm_asahi_vm_bind,/' \
+    drivers/gpu/drm/asahi/file.rs
+
   mkdir -p build/base
   cp ../config build/base/.config
   scripts/config --file build/base/.config --set-str LOCALVERSION "-asahi-lts-$pkgrel-ARCH"
