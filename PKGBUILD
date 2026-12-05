@@ -40,6 +40,48 @@ prepare() {
     -e 's/data: &uapi::drm_asahi_vm_bind,/data: \&mut uapi::drm_asahi_vm_bind,/' \
     drivers/gpu/drm/asahi/file.rs
 
+  # Initialize packed AOP firmware messages without taking field references.
+  python3 - <<'PY'
+from pathlib import Path
+import re
+
+path = Path("sound/soc/apple/aop_audio.rs")
+code = path.read_text()
+code = code.replace("use pin_init::Zeroable;\n\n", "")
+code = re.sub(
+    r"^unsafe impl Zeroable for (PDMConfig|DecimatorConfig) \{\}\n\n",
+    "",
+    code,
+    flags=re.M,
+)
+start = code.index("unsafe impl<T> Zeroable for AudioSetDeviceProp<T>")
+end = code.index("struct SndSocAopData", start)
+code = code[:start] + code[end:]
+code = code.replace("impl<T: Default> AudioSetDeviceProp<T>", "impl<T> AudioSetDeviceProp<T>")
+code = code.replace(
+    "            ..AudioSetDeviceProp::default()",
+    """            _zero0: 0,
+            _zero1: 0,
+            _zero2: 0,
+            _pad0: 0,""",
+)
+
+for config, zeros in (
+    ("PDMConfig", "_pad0: 0,\n            _zero0: 0,\n            _zero1: 0,\n            _zero2: [0; 69],"),
+    ("DecimatorConfig", "_pad0: 0,"),
+):
+    start = code.index(f"init!({config} {{")
+    end = code.index("        });", start)
+    fields = code[start:end].replace(f"init!({config}", config)
+    fields = fields.replace("..Zeroable::init_zeroed()", zeros)
+    code = code[:start] + fields + "        };" + code[end + len("        });"):]
+    code = code.replace(f"AudioSetDeviceProp::<{config}>::try_init(", "AudioSetDeviceProp::new(")
+
+code = code.replace("KBox::try_init(set_prop, GFP_KERNEL)?", "KBox::new(set_prop, GFP_KERNEL)?")
+assert "Zeroable" not in code and "init!(" not in code
+path.write_text(code)
+PY
+
   mkdir -p build/base
   cp ../config build/base/.config
   scripts/config --file build/base/.config --set-str LOCALVERSION "-asahi-lts-$pkgrel-ARCH"
