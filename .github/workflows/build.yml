@@ -1,0 +1,88 @@
+name: Build Asahi 6.18 LTS for Arch ARM
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Parallel compiler jobs (1 to 8)
+        default: '2'
+        type: string
+  push:
+    paths:
+      - '.github/workflows/build.yml'
+      - PKGBUILD
+      - config
+      - 'asahi-*.patch'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap native Arch Linux ARM
+        run: |
+          set -euo pipefail
+          curl --retry 4 -fsSL \
+            https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz |
+            docker import --platform linux/arm64 - asahi-lts-build:local
+
+      - name: Compile and package
+        env:
+          BUILD_JOBS: ${{ inputs.jobs || '2' }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_JOBS" =~ ^[1-8]$ ]]
+          mkdir -p output
+          docker run --rm --platform linux/arm64 \
+            -e BUILD_JOBS -v "$PWD:/recipe:ro" -v "$PWD/output:/output" \
+            asahi-lts-build:local /bin/bash -se <<'BUILD'
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+
+          sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+          printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist
+          pacman-key --init
+          pacman-key --populate archlinuxarm
+          pacman -Syu --needed --noconfirm base-devel bc cpio dtc git kmod libelf \
+            clang pahole perl python rustup rust-bindgen curl
+
+          useradd --create-home builder
+          install -d -o builder -g builder /build
+          install -o builder -g builder -m644 \
+            /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch /build/
+          cd /build
+          runuser -u builder -- rustup toolchain install 1.93.1 \
+            --profile minimal --component rust-src
+          runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" makepkg --noconfirm --log
+          install -m644 ./*.pkg.tar.zst /output/
+
+          cd /output
+          kernel=(linux-asahi-lts-[0-9]*-aarch64.pkg.tar.zst)
+          headers=(linux-asahi-lts-headers-*-aarch64.pkg.tar.zst)
+          test -f "${kernel[0]}"
+          test -f "${headers[0]}"
+          bsdtar -tf "${kernel[0]}" > kernel-files.txt
+          bsdtar -tf "${headers[0]}" > header-files.txt
+          grep -E '^usr/lib/modules/[^/]+/vmlinuz$' kernel-files.txt
+          grep -E '^usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' kernel-files.txt
+          grep -E '^usr/lib/modules/[^/]+/build/Module\.symvers$' header-files.txt
+          bsdtar -xOf "${kernel[0]}" .PKGINFO | grep -Fx 'arch = aarch64'
+          sha256sum -- *.pkg.tar.zst > SHA256SUMS
+          BUILD
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-asahi-lts-aarch64
+          path: |
+            output/*.pkg.tar.zst
+            output/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
