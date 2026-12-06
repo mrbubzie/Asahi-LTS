@@ -135,10 +135,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Bootstrap Arch ARM
         run: |
           set -euo pipefail
           curl --retry 4 -fsSL https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz | docker import --platform linux/arm64 - touchid-build:local
+
       - name: Build packages and test
         run: |
           set -euo pipefail
@@ -151,11 +153,14 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinuxarm
           pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl curl
+
           # Install the real pod2man tool without requiring a CPAN client.
           export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/local/bin:/usr/bin:/bin:$PATH"
+
           if ! command -v pod2man >/dev/null && pacman -Si perl-podlators >/dev/null 2>&1; then
             pacman -S --needed --noconfirm perl-podlators
           fi
+
           if ! command -v pod2man >/dev/null; then
             podtmp=$(mktemp -d)
             (
@@ -175,44 +180,57 @@ jobs:
             )
             rm -rf "$podtmp"
           fi
+
           hash -r
           command -v pod2man || { echo "pod2man missing; PATH=$PATH" >&2; ls -l /usr/bin/site_perl/ >&2; exit 1; }
           printf '=head1 NAME\n\nprobe - build probe\n\n=cut\n' | pod2man > /tmp/pod2man-probe.1
           test -s /tmp/pod2man-probe.1
+
           useradd -m builder
           cp -a /recipe/userspace/packages /build
+
           if ! pacman -Q perl-podlators >/dev/null 2>&1; then
             sed -i 's/ perl-podlators)/)/' /build/fprintd-asahi-lts/PKGBUILD
           fi
+
           chown -R builder:builder /build
           python -m unittest discover -s /recipe/userspace/aurora-sep/tests -v
+
           for pkg in libfprint-asahi-lts fprintd-asahi-lts asahi-lts-touchid; do
             cd /build/$pkg
             export PKGDEST=/build/artifacts
             export PKGEXT=.pkg.tar.zst
             install -d -o builder -g builder "$PKGDEST"
+
             runuser -u builder -- env PATH="$PATH" PKGDEST="$PKGDEST" PKGEXT="$PKGEXT" makepkg --noconfirm --cleanbuild
+
             mapfile -t files < <(find "$PKGDEST" -maxdepth 1 -type f -name "$pkg-[0-9]*.pkg.tar.zst")
+
             if [ "${#files[@]}" -ne 1 ]; then
               echo "Expected one package for $pkg; found ${#files[@]}" >&2
               ls -la "$PKGDEST" >&2
               exit 1
             fi
+
             pacman -U --noconfirm "${files[0]}"
             cp "${files[0]}" /output/
           done
+
           test -x /usr/bin/fprintd-enroll
           test -x /usr/bin/asahi-sep-probe
           test -f /usr/lib/security/pam_fprintd.so
           test -f /usr/lib/systemd/system/fprintd.service.d/50-asahi-sep.conf
+
           cd /output
           sha256sum *.pkg.tar.zst > SHA256SUMS
           BUILD
+
       - name: Verify userspace packages
         working-directory: output
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS
+
       - name: Upload userspace packages
         uses: actions/upload-artifact@v4
         with:
@@ -222,6 +240,7 @@ jobs:
             output/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
+
       - name: Upload userspace build log
         if: always()
         uses: actions/upload-artifact@v4
