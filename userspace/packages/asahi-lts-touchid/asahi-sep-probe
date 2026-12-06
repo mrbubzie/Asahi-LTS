@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+if [ -d /sys/module/apple_sep ]; then
+  for param in xart_writes provision_keybag; do
+    v=$(cat "/sys/module/apple_sep/parameters/$param")
+    case "$v" in 0|N|n) ;; *) echo "Unsafe existing SEP parameter: $param=$v" >&2; exit 1;; esac
+  done
+else
+  modprobe apple_sep xart_writes=0 provision_keybag=0
+fi
+ls -l /dev/sep-bio 2>/dev/null || echo 'Biometric device not ready; inspect kernel logs.'

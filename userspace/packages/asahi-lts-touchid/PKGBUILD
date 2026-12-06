@@ -1,0 +1,23 @@
+pkgname=asahi-lts-touchid
+pkgver=6.18.66
+pkgrel=1
+pkgdesc='Asahi SEP calibration and read-only diagnostic tools'
+arch=(aarch64)
+url=https://github.com/mrbubzie/Asahi-LTS
+license=(custom)
+depends=(python keyutils kmod systemd)
+optdepends=('fprintd-asahi-lts: desktop fingerprint service')
+source=(extract-mesa-calibration.py apfs-xart-inspect.py XART-SAFETY.md README.md load-driver asahi-sep-probe asahi-sep-probe.service)
+sha256sums=('2e1d50b5274223e107e4aa4f73de194f3a49d347be1edc93efd3f81b31b092cc' 'e022d3dfc62c9c1a04d9d765feaa3c0b7edae1b27ca70167921e53d0fc39e0d8' 'a99f07bf16d80b235009750f57ee1bbbc2fe33c47ddf549361c01d174f7386f1' '718f88c0a24ec4889830cd26a432250b3a4b5fa96c5a9303e1f181baa4153fa9' 'f27056b928fd1de1d7ecfa3224f415cbdf9ae9c2a7328d7ca855c3f25509a2ee' 'd5208a7fee9c1b3a7287fe6165aa61db8be397eecd6675dc9cf4366a4db41d2d' 'b7c1295516020c7a61ed93dbd683a818e762fd7f5ccf301248aec977107ccdcc')
+package() {
+  for tool in extract-mesa-calibration.py apfs-xart-inspect.py; do
+    install -Dm755 "$srcdir/$tool" "$pkgdir/usr/lib/asahi-lts-touchid/$tool"
+  done
+  install -Dm755 "$srcdir/asahi-sep-probe" "$pkgdir/usr/bin/asahi-sep-probe"
+  install -Dm644 "$srcdir/asahi-sep-probe.service" "$pkgdir/usr/lib/systemd/system/asahi-sep-probe.service"
+  for doc in README.md XART-SAFETY.md; do
+    install -Dm644 "$srcdir/$doc" "$pkgdir/usr/share/doc/$pkgname/$doc"
+  done
+  # Preserve upstream write-enabled loader as reference only, not executable or service.
+  install -Dm644 "$srcdir/load-driver" "$pkgdir/usr/share/doc/$pkgname/upstream-write-loader.txt"
+}

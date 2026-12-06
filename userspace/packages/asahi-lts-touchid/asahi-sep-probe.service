@@ -1,0 +1,8 @@
+[Unit]
+Description=Asahi SEP read-only diagnostic probe
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/asahi-sep-probe
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target
