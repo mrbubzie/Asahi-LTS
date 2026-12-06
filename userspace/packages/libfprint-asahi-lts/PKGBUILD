@@ -1,0 +1,26 @@
+pkgname=libfprint-asahi-lts
+pkgver=1.94.100
+pkgrel=1
+pkgdesc='libfprint with Aurora Apple SEP backend'
+arch=(aarch64)
+url=https://gitlab.freedesktop.org/libfprint/libfprint
+license=(LGPL-2.1-or-later)
+depends=(glib2 glibc libgcc libgudev libgusb openssl pixman)
+makedepends=(git meson ninja glib2-devel systemd cairo gobject-introspection python-gobject python-cairo)
+provides=("libfprint=$pkgver" libfprint-2.so)
+conflicts=(libfprint)
+source=("libfprint::git+$url.git#tag=v$pkgver" libfprint-1.94.100-apple-sep.patch apple-sep.h)
+sha256sums=('SKIP' 'd0d07eda77698762f6eafe32fd77d662a7a258e1992489bc07c9bf86ca7c7f0e' 'dc16e72134f03d447588c665ea99f8a7a4a6c3d4eafc5dab6887dfc768fe5a91')
+prepare() {
+  cd libfprint
+  git apply --check "$srcdir/libfprint-1.94.100-apple-sep.patch"
+  git apply "$srcdir/libfprint-1.94.100-apple-sep.patch"
+  install -Dm644 "$srcdir/apple-sep.h" "$srcdir/sep-uapi/linux/apple-sep.h"
+}
+build() {
+  export CFLAGS="$CFLAGS -I$srcdir/sep-uapi"
+  arch-meson libfprint build -Ddrivers=default -Dintrospection=true -Dgtk-examples=false -Ddoc=false -Dinstalled-tests=false
+  meson compile -C build
+}
+check() { meson test -C build --print-errorlogs; }
+package() { meson install -C build --destdir "$pkgdir"; }
