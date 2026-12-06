@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.67
-pkgrel=2
+pkgrel=3
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -26,7 +26,7 @@ sha256sums=('5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c'
             '65db3510db30e318e170467a0d834cece188867cb36a5c81acc5c3c894b29a5a'
             'e9c8ed3cb9282d7055a6bff30ab6d7f82e1f96b96cde4d02fae766eb8962cec9'
             'bded0e304313843de5dd5de4152ebca34970c5f54f579420b20e58bfdf39b61f'
-            'f2e85be836bfa2993dc73b78df17bce0f81c3161cd81d519d34cfb92d93cba3c'
+            '3195b0064e551ab4edff4a501f21c6d27384843297f5513fe54776a1227e2cda'
             'f39c68e3f29d7a586a7e2d0beec6e2fe3f56f5422799f1a2166fd16e2c66d0ca')
 
 export KBUILD_BUILD_HOST=archlinux
