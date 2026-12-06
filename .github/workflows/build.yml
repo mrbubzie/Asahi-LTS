@@ -153,13 +153,21 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl curl
           # Install the real pod2man tool without requiring a CPAN client.
           export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/local/bin:/usr/bin:/bin:$PATH"
+          if ! command -v pod2man >/dev/null && pacman -Si perl-podlators >/dev/null 2>&1; then
+            pacman -S --needed --noconfirm perl-podlators
+          fi
           if ! command -v pod2man >/dev/null; then
             podtmp=$(mktemp -d)
             (
               cd "$podtmp"
-              curl --fail --location --retry 3 https://cpan.metacpan.org/authors/id/R/RR/RRA/podlators-6.0.2.tar.gz -o podlators.tar.gz
-              tar -xzf podlators.tar.gz
-              cd podlators-6.0.2
+              curl --fail --location --retry 3 https://fastapi.metacpan.org/v1/release/podlators -o release.json
+              url=$(python -c 'import json; print(json.load(open("release.json"))["download_url"])')
+              case "$url" in https://cpan.metacpan.org/*|https://www.cpan.org/*) ;; *) echo "Unexpected source URL: $url" >&2; exit 1;; esac
+              echo "Downloading $url"
+              curl --fail --location --retry 3 "$url" -o podlators.tar.gz
+              mkdir source
+              tar -xzf podlators.tar.gz -C source --strip-components=1
+              cd source
               perl Makefile.PL INSTALLDIRS=site
               make
               make test
@@ -172,6 +180,9 @@ jobs:
           test -s /tmp/pod2man-probe.1
           useradd -m builder
           cp -a /recipe/userspace/packages /build
+          if ! pacman -Q perl-podlators >/dev/null 2>&1; then
+            sed -i 's/ perl-podlators)/)/' /build/fprintd-asahi-lts/PKGBUILD
+          fi
           chown -R builder:builder /build
           python -m unittest discover -s /recipe/userspace/aurora-sep/tests -v
           for pkg in libfprint-asahi-lts fprintd-asahi-lts asahi-lts-touchid; do
