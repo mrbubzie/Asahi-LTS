@@ -13,6 +13,7 @@ on:
       - PKGBUILD
       - config
       - 'asahi-*.patch'
+      - touchid-integrate.py
 
 permissions:
   contents: read
@@ -63,7 +64,8 @@ jobs:
           useradd --create-home builder
           install -d -o builder -g builder /build /build/packages
           install -o builder -g builder -m644 \
-            /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch /build/
+            /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch \
+            /recipe/touchid-integrate.py /build/
           cd /build
 
           cp /etc/makepkg.conf /build/makepkg-ci.conf
@@ -96,6 +98,7 @@ jobs:
           bsdtar -tf "$headers" > /build/header-files.txt
           grep -E '^(\./)?usr/lib/modules/[^/]+/vmlinuz$' /build/kernel-files.txt
           grep -E '^(\./)?usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' /build/kernel-files.txt
+          grep -E '^(\./)?usr/lib/modules/[^/]+/kernel/drivers/soc/apple/apple-sep\.ko' /build/kernel-files.txt
           grep -E '^(\./)?usr/lib/modules/[^/]+/build/Module\.symvers$' /build/header-files.txt
           bsdtar -xOf "$kernel" .PKGINFO | grep -Fx 'arch = aarch64'
 
