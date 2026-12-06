@@ -1,3 +1,4 @@
+
 name: Build Asahi 6.18 LTS for Arch ARM
 
 on:
@@ -14,12 +15,14 @@ on:
       - config
       - 'asahi-*.patch'
       - touchid-integrate.py
+      - 'userspace/**'
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build Asahi LTS kernel and headers
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
 
@@ -36,7 +39,7 @@ jobs:
             https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz |
             docker import --platform linux/arm64 - asahi-lts-build:local
 
-      - name: Compile and package
+      - name: Compile and package kernel
         shell: bash
         env:
           BUILD_JOBS: ${{ inputs.jobs || '2' }}
@@ -56,19 +59,30 @@ jobs:
           sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
           printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' \
             > /etc/pacman.d/mirrorlist
+
           pacman-key --init
           pacman-key --populate archlinuxarm
-          pacman -Syu --needed --noconfirm base-devel bc cpio dtc git kmod libelf \
+
+          pacman -Syu --needed --noconfirm \
+            base-devel bc cpio dtc git kmod libelf \
             clang pahole perl python rustup rust-bindgen curl
 
           useradd --create-home builder
-          install -d -o builder -g builder /build /build/packages
+
+          install -d -o builder -g builder \
+            /build /build/packages
+
           install -o builder -g builder -m644 \
-            /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch \
-            /recipe/touchid-integrate.py /build/
+            /recipe/PKGBUILD \
+            /recipe/config \
+            /recipe/asahi-*.patch \
+            /recipe/touchid-integrate.py \
+            /build/
+
           cd /build
 
           cp /etc/makepkg.conf /build/makepkg-ci.conf
+
           cat >> /build/makepkg-ci.conf <<'CONFIG'
 
           PKGDEST=/build/packages
@@ -76,38 +90,57 @@ jobs:
           CONFIG
 
           runuser -u builder -- rustup toolchain install 1.93.1 \
-            --profile minimal --component rust-src --component rustfmt
+            --profile minimal \
+            --component rust-src \
+            --component rustfmt
 
           expected_packages=$(runuser -u builder -- \
             makepkg --config /build/makepkg-ci.conf --packagelist)
+
           printf 'Expected package paths:\n%s\n' "$expected_packages"
 
           kernel=$(grep -Ex '/build/packages/linux-asahi-lts-[0-9][^/]*-aarch64\.pkg\.tar\.zst' \
             <<< "$expected_packages")
+
           headers=$(grep -Ex '/build/packages/linux-asahi-lts-headers-[^/]+-aarch64\.pkg\.tar\.zst' \
             <<< "$expected_packages")
 
           runuser -u builder -- env MAKEFLAGS="-j$BUILD_JOBS" \
-            makepkg --config /build/makepkg-ci.conf --noconfirm --log
+            makepkg --config /build/makepkg-ci.conf \
+              --noconfirm --log
 
           ls -lh /build/packages
+
           test -s "$kernel"
           test -s "$headers"
 
           bsdtar -tf "$kernel" > /build/kernel-files.txt
           bsdtar -tf "$headers" > /build/header-files.txt
-          grep -E '^(\./)?usr/lib/modules/[^/]+/vmlinuz$' /build/kernel-files.txt
-          grep -E '^(\./)?usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' /build/kernel-files.txt
-          grep -E '^(\./)?usr/lib/modules/[^/]+/kernel/drivers/soc/apple/apple-sep\.ko' /build/kernel-files.txt
-          grep -E '^(\./)?usr/lib/modules/[^/]+/build/Module\.symvers$' /build/header-files.txt
-          bsdtar -xOf "$kernel" .PKGINFO | grep -Fx 'arch = aarch64'
+
+          grep -E '^(\./)?usr/lib/modules/[^/]+/vmlinuz$' \
+            /build/kernel-files.txt
+
+          grep -E '^(\./)?usr/lib/modules/[^/]+/dtbs/t8112-j413\.dtb$' \
+            /build/kernel-files.txt
+
+          grep -E '^(\./)?usr/lib/modules/[^/]+/kernel/drivers/soc/apple/apple-sep\.ko' \
+            /build/kernel-files.txt
+
+          grep -E '^(\./)?usr/lib/modules/[^/]+/build/Module\.symvers$' \
+            /build/header-files.txt
+
+          bsdtar -xOf "$kernel" .PKGINFO |
+            grep -Fx 'arch = aarch64'
 
           install -m644 "$kernel" "$headers" /output/
+
           cd /output
-          sha256sum -- "${kernel##*/}" "${headers##*/}" > SHA256SUMS
+
+          sha256sum -- "${kernel##*/}" "${headers##*/}" \
+            > SHA256SUMS
           BUILD
 
-      - name: Verify packages on the runner
+      - name: Verify kernel packages
         shell: bash
         working-directory: output
         run: |
@@ -124,3 +157,179 @@ jobs:
             ${{ github.workspace }}/output/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
+
+  touchid-userspace:
+    name: Build Touch ID userspace packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap native Arch Linux ARM
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          curl --retry 4 -fsSL \
+            https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz |
+            docker import --platform linux/arm64 - touchid-build:local
+
+      - name: Verify userspace source files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for pkg in \
+            libfprint-asahi-lts \
+            fprintd-asahi-lts \
+            asahi-lts-touchid
+          do
+            test -f "userspace/packages/$pkg/PKGBUILD"
+          done
+
+          test -d userspace/aurora-sep/tests
+
+      - name: Build and test Touch ID packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$GITHUB_WORKSPACE/output"
+
+          docker run --rm -i --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/recipe:ro" \
+            -v "$GITHUB_WORKSPACE/output:/output" \
+            touchid-build:local /bin/bash -se <<'BUILD' 2>&1 | tee output/build.log
+          set -euo pipefail
+
+          test "$(uname -m)" = aarch64
+
+          sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+
+          printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' \
+            > /etc/pacman.d/mirrorlist
+
+          pacman-key --init
+          pacman-key --populate archlinuxarm
+
+          pacman -Syu --noconfirm --needed \
+            base-devel \
+            sudo \
+            git \
+            meson \
+            ninja \
+            python \
+            glib2-devel \
+            systemd \
+            cairo \
+            gobject-introspection \
+            python-gobject \
+            python-cairo \
+            libgudev \
+            libgusb \
+            openssl \
+            pixman \
+            dbus \
+            pam \
+            polkit \
+            gtk-doc \
+            python-packaging \
+            python-dbus \
+            python-dbusmock \
+            pam_wrapper \
+            keyutils \
+            kmod
+
+          useradd --create-home builder
+
+          cp -a /recipe/userspace/packages /build
+          chown -R builder:builder /build
+
+          echo "=== Running SEP regression tests ==="
+
+          python -m unittest discover \
+            -s /recipe/userspace/aurora-sep/tests -v
+
+          for pkg in \
+            libfprint-asahi-lts \
+            fprintd-asahi-lts \
+            asahi-lts-touchid
+          do
+            echo "========================================"
+            echo "Building $pkg"
+            echo "========================================"
+
+            cd "/build/$pkg"
+
+            runuser -u builder -- \
+              makepkg --noconfirm --cleanbuild
+
+            mapfile -t files < <(
+              find . -maxdepth 1 \
+                -name "$pkg-*.pkg.tar.zst" \
+                ! -name '*-debug-*'
+            )
+
+            test "${#files[@]}" -eq 1
+
+            pacman -U --noconfirm "${files[0]}"
+
+            cp "${files[0]}" /output/
+
+            echo "Successfully built $pkg"
+          done
+
+          echo "=== Verifying installed components ==="
+
+          test -x /usr/bin/fprintd-enroll
+          test -x /usr/bin/asahi-sep-probe
+          test -f /usr/lib/security/pam_fprintd.so
+          test -f /usr/lib/systemd/system/fprintd.service.d/50-asahi-sep.conf
+
+          cd /output
+
+          sha256sum *.pkg.tar.zst > SHA256SUMS
+
+          ls -lh
+
+          echo "=== All Touch ID packages built ==="
+          BUILD
+
+      - name: Verify Touch ID packages
+        shell: bash
+        working-directory: output
+        run: |
+          set -euo pipefail
+
+          sha256sum -c SHA256SUMS
+
+          for pkg in \
+            libfprint-asahi-lts \
+            fprintd-asahi-lts \
+            asahi-lts-touchid
+          do
+            compgen -G "$pkg-*.pkg.tar.zst" > /dev/null
+          done
+
+          ls -lh
+
+      - name: Upload Touch ID userspace packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: asahi-lts-touchid-userspace-aarch64
+          path: |
+            output/*.pkg.tar.zst
+            output/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload Touch ID build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: touchid-userspace-build-log
+          path: output/build.log
+          if-no-files-found: ignore
