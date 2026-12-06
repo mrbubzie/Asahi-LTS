@@ -354,3 +354,48 @@ insert_before(
 )
 
 print("touchid-integrate: ok")
+
+# Revision 3: SEP-only transport instrumentation, without changing FIFO writes.
+p = 'drivers/soc/apple/mailbox.c'
+s = read(p)
+# Log the hardware status immediately before and after the existing send.
+# Restrict to the SEP mailbox on the target T8112 board.
+anchor = 'writeq_relaxed(msg.msg0, mbox->regs + mbox->hw->a2i_send0);'
+if s.count(anchor) != 1:
+    fail('SEP mailbox send anchor changed')
+s = s.replace(anchor, '''if (!strcmp(dev_name(mbox->dev), "25e408000.mbox"))
+		dev_info(mbox->dev, "SEP transport: before TX a2i=%#x i2a=%#x\\n",
+			 readl(mbox->regs + mbox->hw->a2i_control),
+			 readl(mbox->regs + mbox->hw->i2a_control));
+	''' + anchor)
+anchor = 'mbox->regs + mbox->hw->a2i_send1);'
+if s.count(anchor) != 1:
+    fail('SEP mailbox send1 anchor changed')
+s = s.replace(anchor, anchor + '''
+	if (!strcmp(dev_name(mbox->dev), "25e408000.mbox"))
+		dev_info(mbox->dev, "SEP transport: after TX a2i=%#x i2a=%#x\\n",
+			 readl(mbox->regs + mbox->hw->a2i_control),
+			 readl(mbox->regs + mbox->hw->i2a_control));''')
+anchor = 'enable_irq(mbox->irq_recv_not_empty);'
+if s.count(anchor) != 1:
+    fail('SEP mailbox start anchor changed')
+s = s.replace(anchor, anchor + '''
+	if (!strcmp(dev_name(mbox->dev), "25e408000.mbox"))
+		dev_info(mbox->dev, "SEP transport: RX enabled a2i=%#x i2a=%#x full-mask=%#x empty-mask=%#x\\n",
+			 readl(mbox->regs + mbox->hw->a2i_control),
+			 readl(mbox->regs + mbox->hw->i2a_control),
+			 mbox->hw->control_full, mbox->hw->control_empty);''')
+write(p, s)
+p = 'drivers/soc/apple/sep.rs'
+s = read(p)
+anchor = 'self.mbox.lock().as_ref().ok_or(EINVAL)?.send(msg, false)?;'
+if s.count(anchor) != 1:
+    fail('SEP registration send anchor changed')
+s = s.replace(anchor, '''dev_info!(self.dev, "attach: sending warm registration iova={:#x} size={:#x}\\n", iova, size);
+        let result = self.mbox.lock().as_ref().ok_or(EINVAL)?.send(msg, false);
+        if let Err(e) = result {
+            dev_err!(self.dev, "attach: mailbox send failed ({:?})\\n", e);
+            return Err(e);
+        }
+        dev_info!(self.dev, "attach: mailbox send returned success; awaiting discovery\\n");''')
+write(p, s)

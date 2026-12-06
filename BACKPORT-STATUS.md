@@ -19,3 +19,8 @@ Explicit final module linker output section merges C and Rust __param inputs wit
 
 ## 6.18.67 update
 Official kernel.org SHA-256 pinned. Existing 6.18.66 downstream patch retained, with strict application check on the new base. Revision 5 linker fix retained; package release reset to 1. New-base patch application and ARM64 runtime remain untested. Userspace recipes unchanged.
+
+Revision 2: port T8112 zero-offset DMA window from supplied Aurora profile.rs; other platforms unchanged. Runtime and ARM64 compilation pending.
+
+## Revision 3
+Diagnostic-only SEP transport instrumentation: log FIFO control status at RX enable and before/after TX, plus warm registration return status. No protocol or lifecycle replacement; no additional registration, no xART changes. Full compile and hardware testing pending.
