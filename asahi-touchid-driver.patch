@@ -4471,9 +4471,9 @@ new file mode 100644
 +
 +use crate::shim;
 +use crate::store::crc16_ccitt_false;
-+use kernel::prelude::*;
++use kernel::{c_str, prelude::*};
 +
-+pub(crate) const KEYBAG_PATH: &CStr = c"/var/lib/aurora-sep-keybag.bin";
++pub(crate) const KEYBAG_PATH: &CStr = c_str!("/var/lib/aurora-sep-keybag.bin");
 +
 +#[derive(Clone, Copy, PartialEq, Eq)]
 +pub(crate) enum Slot {
@@ -16290,7 +16290,7 @@ new file mode 100644
 +        };
 +        // Reply: struct version 0, u64 capability word, blob.
 +        let word = self
-+            .sks_report_response(c"GET_CAPABILITIES", &out)
++            .sks_report_response(c_str!("GET_CAPABILITIES"), &out)
 +            .filter(|body| out.reply.status == 0 && body.len() >= 12)
 +            .map(|body| u64::from_le_bytes(body[4..12].try_into().unwrap()));
 +        match word {
@@ -16321,7 +16321,7 @@ new file mode 100644
 +        };
 +        // The reply is the struct-version word 0 alone (0x…4c44-4c5c).
 +        let accepted = self
-+            .sks_report_response(c"SET_ENV", &out)
++            .sks_report_response(c_str!("SET_ENV"), &out)
 +            .is_some_and(|body| body.len() == 4 && image::operation_status(body) == Some(0));
 +        if out.reply.status != 0 || !accepted {
 +            dev_err!(
@@ -16851,7 +16851,7 @@ new file mode 100644
 +        let Some(out) = self.sks_send(self.sks_req_copy_keybag_special(special)) else {
 +            return false;
 +        };
-+        let Some(wrapped) = self.wrapped_from_copy_reply(&out, c"the designated identity bag")
++        let Some(wrapped) = self.wrapped_from_copy_reply(&out, c_str!("the designated identity bag"))
 +        else {
 +            return false;
 +        };
@@ -17267,7 +17267,7 @@ new file mode 100644
 +pub(crate) fn sks_set_env() -> SksOp {
 +    SksOp {
 +        opcode: OP_SKS_SET_ENV,
-+        name: c"SET_ENV",
++        name: c_str!("SET_ENV"),
 +    }
 +}
 diff --git a/drivers/soc/apple/store.rs b/drivers/soc/apple/store.rs
