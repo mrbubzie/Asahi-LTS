@@ -6,7 +6,7 @@ arch=(aarch64)
 url=https://gitlab.freedesktop.org/libfprint/fprintd
 license=(GPL-2.0-or-later)
 depends=(dbus glib2 glibc libgcc pam polkit systemd systemd-libs libfprint-asahi-lts libfprint-2.so)
-makedepends=(git meson ninja glib2-devel gtk-doc python-packaging python-dbus python-cairo python-dbusmock pam_wrapper)
+makedepends=(git meson ninja glib2-devel gtk-doc python-packaging python-dbus python-cairo python-dbusmock pam_wrapper perl-podlators)
 provides=("fprintd=$pkgver")
 conflicts=(fprintd)
 backup=(etc/fprintd.conf)
