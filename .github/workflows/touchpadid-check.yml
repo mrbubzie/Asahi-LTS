@@ -58,7 +58,7 @@ jobs:
             /recipe/touchid-integrate.py /build/
           cd /build
           runuser -u builder -- rustup toolchain install 1.93.1 \
-            --profile minimal --component rust-src
+            --profile minimal --component rust-src --component rustfmt
 
           # Download, extract, patch, configure and prepare (no full build).
           runuser -u builder -- makepkg --nobuild --noconfirm \
