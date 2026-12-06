@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.66
-pkgrel=4
+pkgrel=5
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -52,6 +52,18 @@ prepare() {
   git apply "../asahi-touchid-driver.patch"
   patch -p1 --no-backup-if-mismatch -F3 < "../asahi-touchid-core.patch"
   python3 "../touchid-integrate.py"
+
+  # Merge retained Rust and ordinary C parameter records at final module link.
+  python3 - <<'PYLINK'
+from pathlib import Path
+import re
+p = Path("scripts/module.lds.S")
+s = p.read_text()
+assert not re.search(r"(?m)^\s*__param\s*:", s), "Existing __param rule: review before applying"
+s, n = re.subn(r"\bSECTIONS\s*\{", lambda m: m.group(0) + "\n\t__param : { KEEP(*(__param)) }\n", s, count=1)
+assert n == 1, "Module linker script layout changed"
+p.write_text(s)
+PYLINK
 
   # Linux 6.18.66 exposes DMA directions as associated constants.
   sed -i 's/bindings::dma_data_direction_DMA_TO_DEVICE/bindings::dma_data_direction::DMA_TO_DEVICE/g' \
@@ -129,6 +141,13 @@ PY
 build() {
   cd "$srcdir/$_srcname"
   make O=build/base Image modules dtbs
+  local sep=build/base/drivers/soc/apple/apple-sep.ko
+  test -s "$sep"
+  readelf -SW "$sep" | awk '$0 ~ /\] __param[[:space:]]+PROGBITS/ { n++ } END { exit(n != 1) }'
+  for param in sensor_spi_mode j414s_persistent_enrol refkey_v2 probe_owner_export xarm_trace os_uuid_lo os_uuid_hi provision_keybag xart_start_sector xart_writes; do
+    modinfo -p "$sep" | grep -E "^${param}:"
+  done
+  fdtget -t s build/base/arch/arm64/boot/dts/apple/t8112-j413.dtb /aliases sep
 }
 
 package_linux-asahi-lts() {
