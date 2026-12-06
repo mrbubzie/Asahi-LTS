@@ -150,7 +150,7 @@ jobs:
           printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist
           pacman-key --init
           pacman-key --populate archlinuxarm
-          pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod
+          pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl-podlators
           useradd -m builder
           cp -a /recipe/userspace/packages /build
           chown -R builder:builder /build
