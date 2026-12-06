@@ -2042,7 +2042,7 @@ new file mode 100644
 index 0000000..ff636ae
 --- /dev/null
 +++ b/drivers/soc/apple/dt.rs
-@@ -0,0 +1,508 @@
+@@ -0,0 +1,515 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR MIT
 +// Copyright 2026 Dj
 +
@@ -2235,6 +2235,12 @@ index 0000000..ff636ae
 +}
 +
 +pub(crate) fn enable_sep_and_dart() -> Result<()> {
++    let profile = super::profile::detect()?;
++    let (offset, range, window_name) = if profile.name == "T8112/J415" {
++        ([0, 0], [0, 0x4000, 0, 0xffff_0000], "no offset, range 0x4000 + 0xffff0000")
++    } else {
++        (DMA_OFFSET_CELLS, DMA_RANGE_CELLS, "offset BIT(40), range 0..4GiB")
++    };
 +    let sep = sep_node().ok_or_else(|| {
 +        pr_err!(
 +            "apple_sep: no device-tree node with compatible '{}'\n",
@@ -2264,7 +2270,7 @@ index 0000000..ff636ae
 +
 +    if dart_available && (need_offset || need_range) {
 +        pr_err!(
-+            "apple_sep: SEP DART already enabled but missing apple,dma-offset/apple,dma-range; the BIT(40) offset applies only at DART probe. Reboot and load this module first.\n"
++            "apple_sep: SEP DART already enabled but missing apple,dma-offset/apple,dma-range; the DMA window applies only at DART probe. Reboot and load this module first.\n"
 +        );
 +        return Err(EBUSY);
 +    }
@@ -2274,11 +2280,11 @@ index 0000000..ff636ae
 +            let mut queued = false;
 +            // Properties before status: the DART probes inside of_changeset_apply().
 +            if need_offset {
-+                queue_u32_array(cs, &dart, DMA_OFFSET_PROP, &DMA_OFFSET_CELLS)?;
++                queue_u32_array(cs, &dart, DMA_OFFSET_PROP, &offset)?;
 +                queued = true;
 +            }
 +            if need_range {
-+                queue_u32_array(cs, &dart, DMA_RANGE_PROP, &DMA_RANGE_CELLS)?;
++                queue_u32_array(cs, &dart, DMA_RANGE_PROP, &range)?;
 +                queued = true;
 +            }
 +            if !dart_available {
@@ -2288,7 +2294,8 @@ index 0000000..ff636ae
 +            Ok(queued)
 +        })?;
 +        pr_info!(
-+            "apple_sep: SEP DART changeset applied (offset BIT(40), range 0..4GiB, status okay)\n"
++            "apple_sep: SEP DART changeset applied ({}, status okay)\n",
++            window_name
 +        );
 +    } else {
 +        pr_info!("apple_sep: SEP DART already enabled and configured\n");
