@@ -1,0 +1,23 @@
+pkgname=fprintd-asahi-lts
+pkgver=1.94.5
+pkgrel=1
+pkgdesc='fprintd built against Aurora SEP libfprint with device policy'
+arch=(aarch64)
+url=https://gitlab.freedesktop.org/libfprint/fprintd
+license=(GPL-2.0-or-later)
+depends=(dbus glib2 glibc libgcc pam polkit systemd systemd-libs libfprint-asahi-lts libfprint-2.so)
+makedepends=(git meson ninja glib2-devel gtk-doc python-packaging python-dbus python-cairo python-dbusmock pam_wrapper)
+provides=("fprintd=$pkgver")
+conflicts=(fprintd)
+backup=(etc/fprintd.conf)
+source=("fprintd::git+$url.git#tag=v$pkgver" sep.conf)
+sha256sums=('SKIP' 'cef35df76441197da9c74090abb42d6989c31522d2810c249ddfafaacab573e8')
+build() {
+  arch-meson fprintd build
+  meson compile -C build
+}
+check() { meson test -C build --print-errorlogs; }
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 "$srcdir/sep.conf" "$pkgdir/usr/lib/systemd/system/fprintd.service.d/50-asahi-sep.conf"
+}
