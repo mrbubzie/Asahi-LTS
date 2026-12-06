@@ -150,17 +150,26 @@ jobs:
           printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist
           pacman-key --init
           pacman-key --populate archlinuxarm
-          pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl-podlators
-          # Perl may advertise perl-podlators without shipping its executable.
-          if ! command -v pod2man >/dev/null; then
-            pacman -S --noconfirm --needed perl
-            if ! command -v pod2man >/dev/null; then
-              PERL_MM_USE_DEFAULT=1 cpan -T Pod::Man
-            fi
-          fi
+          pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl curl
+          # Install the real pod2man tool without requiring a CPAN client.
           export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/local/bin:/usr/bin:/bin:$PATH"
+          if ! command -v pod2man >/dev/null; then
+            podtmp=$(mktemp -d)
+            (
+              cd "$podtmp"
+              curl --fail --location --retry 3 https://cpan.metacpan.org/authors/id/R/RR/RRA/podlators-6.0.2.tar.gz -o podlators.tar.gz
+              tar -xzf podlators.tar.gz
+              cd podlators-6.0.2
+              perl Makefile.PL INSTALLDIRS=site
+              make
+              make test
+              make install
+            )
+            rm -rf "$podtmp"
+          fi
           command -v pod2man
-          pod2man --version
+          printf '=head1 NAME\n\nprobe - build probe\n\n=cut\n' | pod2man > /tmp/pod2man-probe.1
+          test -s /tmp/pod2man-probe.1
           useradd -m builder
           cp -a /recipe/userspace/packages /build
           chown -R builder:builder /build
