@@ -1,6 +1,13 @@
 # Asahi Linux 6.18.66 LTS for Arch Linux ARM
 
-This kit builds an experimental ARM64 kernel for an existing Asahi Arch installation. Its package name is `linux-asahi-lts` and its kernel release is `6.18.66-asahi-lts-1-ARCH`, so it can coexist with the installed kernel. The configuration comes from the historical Asahi Alarm 6.18.15 package. GitHub Actions builds the kernel, modules, Apple device trees and a separate headers package on native ARM64.
+This kit builds an experimental ARM64 kernel for an existing Asahi Arch installation. Its package name is `linux-asahi-lts` and its kernel release is `6.18.66-asahi-lts-4-ARCH`, so it can coexist with the installed kernel. The configuration comes from the historical Asahi Alarm 6.18.15 package. GitHub Actions builds the kernel, modules, Apple device trees and a separate headers package on native ARM64.
+
+## Touch ID
+
+This kit also carries an experimental, uncompiled port of Aurora's Touch ID driver. See
+[TOUCHID.md](TOUCHID.md) for status, supported boards, safety notes and setup. Run the
+**Touch ID quick compile check** workflow before the full build. The package release is
+now `6.18.66-asahi-lts-4-ARCH`.
 
 ## Build on GitHub
 
@@ -14,7 +21,7 @@ From the extracted artifact directory on your Asahi Arch system:
 
 ```bash
 sha256sum -c SHA256SUMS
-sudo pacman -U ./linux-asahi-lts-6.18.66-1-aarch64.pkg.tar.zst
+sudo pacman -U ./linux-asahi-lts-6.18.66-4-aarch64.pkg.tar.zst
 ```
 
 Install the matching headers package if you build external modules. On a stock mkinitcpio setup, the pacman hook creates the kernel and initramfs boot files for the new package name. Check that your boot menu has an entry for the new kernel and still has your working kernel available before rebooting. On a setup that uses GRUB and `/boot/grub/grub.cfg`, regenerate it with `sudo grub-mkconfig -o /boot/grub/grub.cfg`. Select the LTS kernel manually for the first boot. Verify the version with `uname -r`, then test display acceleration, trackpad, Wi‑Fi, audio and suspend. If the test fails, boot the existing kernel from the menu.

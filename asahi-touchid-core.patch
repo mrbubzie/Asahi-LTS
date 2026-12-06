@@ -1,0 +1,305 @@
+diff --git a/include/keys/trusted-type.h b/include/keys/trusted-type.h
+index 03527162613f7..bd9d21f55f6cb 100644
+--- a/include/keys/trusted-type.h
++++ b/include/keys/trusted-type.h
+@@ -83,6 +83,9 @@ struct trusted_key_source {
+ 
+ extern struct key_type key_type_trusted;
+ 
++int register_trusted_key_source(struct trusted_key_source *src);
++void unregister_trusted_key_source(struct trusted_key_source *src);
++
+ #define TRUSTED_DEBUG 0
+ 
+ #if TRUSTED_DEBUG
+diff --git a/security/keys/trusted-keys/trusted_core.c b/security/keys/trusted-keys/trusted_core.c
+index 0b142d941cd2e..12fbef511bf69 100644
+--- a/security/keys/trusted-keys/trusted_core.c
++++ b/security/keys/trusted-keys/trusted_core.c
+@@ -61,6 +61,126 @@ DEFINE_STATIC_CALL_NULL(trusted_key_get_random,
+ static void (*trusted_key_exit)(void);
+ static unsigned char migratable;
+ 
++static DEFINE_MUTEX(trusted_key_source_lock);
++static bool trusted_key_source_active;
++static struct trusted_key_source *trusted_key_source_registered;
++
++/* Defined below; registration needs it before its definition. */
++static int kernel_get_random(unsigned char *key, size_t key_len);
++
++/*
++ * Dispatch targets for when no source is registered. The call sites use
++ * static_call() directly, so the pointers must always be valid code; a NULL
++ * target would fault instead of returning an error.
++ */
++static int trusted_key_absent_seal(struct trusted_key_payload *p, char *datablob)
++{
++	return -ENODEV;
++}
++
++static int trusted_key_absent_unseal(struct trusted_key_payload *p, char *datablob)
++{
++	return -ENODEV;
++}
++
++static int trusted_key_absent_get_random(unsigned char *key, size_t key_len)
++{
++	return -ENODEV;
++}
++
++/**
++ * register_trusted_key_source - offer a trust source from a module
++ * @src: the source. Must outlive its registration.
++ *
++ * Returns 0 on success, -EBUSY if a source is already active, -ENODEV if
++ * trusted.source= names a different one, or the source's own init() error.
++ */
++int register_trusted_key_source(struct trusted_key_source *src)
++{
++	int (*get_random)(unsigned char *key, size_t key_len);
++	int ret;
++
++	if (!src || !src->name || !src->ops || !src->ops->init ||
++	    !src->ops->seal || !src->ops->unseal)
++		return -EINVAL;
++
++	/* An explicit trusted.source= names one source; honour it. */
++	if (trusted_key_source && strcmp(trusted_key_source, src->name))
++		return -ENODEV;
++
++	mutex_lock(&trusted_key_source_lock);
++
++	if (trusted_key_source_active) {
++		mutex_unlock(&trusted_key_source_lock);
++		return -EBUSY;
++	}
++
++	get_random = src->ops->get_random;
++	if (trusted_rng && strcmp(trusted_rng, "default")) {
++		if (!strcmp(trusted_rng, "kernel")) {
++			get_random = kernel_get_random;
++		} else if (strcmp(trusted_rng, src->name) || !get_random) {
++			mutex_unlock(&trusted_key_source_lock);
++			return -EINVAL;
++		}
++	}
++	if (!get_random)
++		get_random = kernel_get_random;
++
++	ret = src->ops->init();
++	if (ret) {
++		mutex_unlock(&trusted_key_source_lock);
++		return ret;
++	}
++
++	static_call_update(trusted_key_seal, src->ops->seal);
++	static_call_update(trusted_key_unseal, src->ops->unseal);
++	static_call_update(trusted_key_get_random, get_random);
++	trusted_key_exit = src->ops->exit;
++	migratable = src->ops->migratable;
++	trusted_key_source_active = true;
++	trusted_key_source_registered = src;
++
++	mutex_unlock(&trusted_key_source_lock);
++	pr_info("trusted_key: source '%s' registered\n", src->name);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(register_trusted_key_source);
++
++/**
++ * unregister_trusted_key_source - withdraw a previously registered source
++ * @src: the source that was registered.
++ *
++ * Keys sealed by @src stay in the keyring and stop being usable, which is the
++ * intended outcome: the thing that could unseal them is gone.
++ */
++void unregister_trusted_key_source(struct trusted_key_source *src)
++{
++	mutex_lock(&trusted_key_source_lock);
++
++	/* Only the source that registered may withdraw itself. */
++	if (!trusted_key_source_active || src != trusted_key_source_registered) {
++		mutex_unlock(&trusted_key_source_lock);
++		return;
++	}
++
++	static_call_update(trusted_key_seal, trusted_key_absent_seal);
++	static_call_update(trusted_key_unseal, trusted_key_absent_unseal);
++	static_call_update(trusted_key_get_random, trusted_key_absent_get_random);
++
++	if (trusted_key_exit)
++		trusted_key_exit();
++	trusted_key_exit = NULL;
++	migratable = 0;
++	trusted_key_source_active = false;
++	trusted_key_source_registered = NULL;
++
++	mutex_unlock(&trusted_key_source_lock);
++	pr_info("trusted_key: source '%s' unregistered\n",
++		src && src->name ? src->name : "?");
++}
++EXPORT_SYMBOL_GPL(unregister_trusted_key_source);
++
+ enum {
+ 	Opt_err,
+ 	Opt_new, Opt_load, Opt_update,
+@@ -337,7 +457,10 @@ static int kernel_get_random(unsigned char *key, size_t key_len)
+ static int __init init_trusted(void)
+ {
+ 	int (*get_random)(unsigned char *key, size_t key_len);
+-	int i, ret = 0;
++	/* -ENODEV when the built-in array is empty or nothing matches, so a
++	 * later module source can still register instead of hitting -EBUSY.
++	 */
++	int i, ret = -ENODEV;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(trusted_key_sources); i++) {
+ 		if (trusted_key_source &&
+@@ -385,8 +508,21 @@ static int __init init_trusted(void)
+ 	 * encrypted_keys.ko depends on successful load of this module even if
+ 	 * trusted key implementation is not found.
+ 	 */
+-	if (ret == -ENODEV)
++	if (ret == -ENODEV) {
++		/*
++		 * No built-in source. Leave the dispatch pointing at code that
++		 * fails rather than at NULL, so a seal attempted before any
++		 * module registers returns an error instead of faulting.
++		 */
++		static_call_update(trusted_key_seal, trusted_key_absent_seal);
++		static_call_update(trusted_key_unseal, trusted_key_absent_unseal);
++		static_call_update(trusted_key_get_random,
++				   trusted_key_absent_get_random);
+ 		return 0;
++	}
++
++	if (!ret)
++		trusted_key_source_active = true;
+ 
+ 	return ret;
+ }
+diff --git a/drivers/spi/spi-apple.c b/drivers/spi/spi-apple.c
+index 61eefb08d2a7c..6695e61b081f1 100644
+--- a/drivers/spi/spi-apple.c
++++ b/drivers/spi/spi-apple.c
+@@ -99,12 +99,32 @@
+ 
+ #define APPLE_SPI_DELAY_PRE		0x160
+ #define APPLE_SPI_DELAY_POST		0x168
++#define APPLE_SPI_DELAY_POST_CYCLES	0x194
+ #define APPLE_SPI_DELAY_ENABLE		BIT(0)
+ #define APPLE_SPI_DELAY_NO_INTERBYTE	BIT(1)
+ #define APPLE_SPI_DELAY_SET_SCK		BIT(4)
++#define APPLE_SPI_DELAY_SET_CS		BIT(5)
+ #define APPLE_SPI_DELAY_SET_MOSI	BIT(6)
+ #define APPLE_SPI_DELAY_SCK_VAL		BIT(8)
++#define APPLE_SPI_DELAY_CS_VAL		BIT(10)
++#define APPLE_SPI_DELAY_PRE_ARM		BIT(11)
+ #define APPLE_SPI_DELAY_MOSI_VAL	BIT(12)
++#define APPLE_SPI_DELAY_CYCLES		GENMASK(31, 16)
++
++/*
++ * These are the values used by AppleSPIMCController's hardware-delay path.
++ * The pre-delay asserts active-low CS and the post-delay releases it. The
++ * otherwise undocumented bit 11 is named for its observed role rather than
++ * assigning it a speculative electrical meaning.
++ */
++#define APPLE_SPI_DELAY_PRE_FLAGS	(APPLE_SPI_DELAY_PRE_ARM | \
++					 APPLE_SPI_DELAY_SET_CS | \
++					 APPLE_SPI_DELAY_NO_INTERBYTE | \
++					 APPLE_SPI_DELAY_ENABLE)
++#define APPLE_SPI_DELAY_POST_FLAGS	(APPLE_SPI_DELAY_CS_VAL | \
++					 APPLE_SPI_DELAY_SET_CS | \
++					 APPLE_SPI_DELAY_NO_INTERBYTE | \
++					 APPLE_SPI_DELAY_ENABLE)
+ 
+ #define APPLE_SPI_FIFO_DEPTH		16
+ 
+@@ -168,6 +188,7 @@ static void apple_spi_init(struct apple_spi *spi)
+ 	/* Disable delays */
+ 	reg_write(spi, APPLE_SPI_DELAY_PRE, 0);
+ 	reg_write(spi, APPLE_SPI_DELAY_POST, 0);
++	reg_write(spi, APPLE_SPI_DELAY_POST_CYCLES, 0);
+ }
+ 
+ static int apple_spi_prepare_message(struct spi_controller *ctlr, struct spi_message *msg)
+@@ -193,6 +214,71 @@ static void apple_spi_set_cs(struct spi_device *device, bool is_high)
+ 	reg_mask(spi, APPLE_SPI_PIN, APPLE_SPI_PIN_CS, is_high ? APPLE_SPI_PIN_CS : 0);
+ }
+ 
++static int apple_spi_delay_cycles(struct apple_spi *spi, struct spi_delay *delay,
++				  u32 *cycles)
++{
++	u64 value;
++	int ns;
++
++	ns = spi_delay_to_ns(delay, NULL);
++	if (ns < 0)
++		return ns;
++
++	value = DIV_ROUND_UP_ULL((u64)clk_get_rate(spi->clk) * ns,
++				  1000000000ULL);
++	if (value > FIELD_MAX(APPLE_SPI_DELAY_CYCLES))
++		return -ERANGE;
++
++	*cycles = value;
++	return 0;
++}
++
++static int apple_spi_set_cs_timing(struct spi_device *device)
++{
++	struct apple_spi *spi = spi_controller_get_devdata(device->controller);
++	u32 setup_cycles, hold_cycles;
++	int ret;
++
++	/* This controller path has no hardware representation for inactive time. */
++	if (device->cs_inactive.value)
++		return -EOPNOTSUPP;
++
++	ret = apple_spi_delay_cycles(spi, &device->cs_setup, &setup_cycles);
++	if (ret)
++		return ret;
++	ret = apple_spi_delay_cycles(spi, &device->cs_hold, &hold_cycles);
++	if (ret)
++		return ret;
++
++	if (!setup_cycles && !hold_cycles) {
++		reg_mask(spi, APPLE_SPI_SHIFTCFG,
++			 APPLE_SPI_SHIFTCFG_OVERRIDE_CS, 0);
++		reg_write(spi, APPLE_SPI_DELAY_PRE, 0);
++		reg_write(spi, APPLE_SPI_DELAY_POST, 0);
++		reg_write(spi, APPLE_SPI_DELAY_POST_CYCLES, 0);
++		return 0;
++	}
++
++	reg_write(spi, APPLE_SPI_DELAY_PRE,
++		  FIELD_PREP(APPLE_SPI_DELAY_CYCLES, setup_cycles) |
++		  APPLE_SPI_DELAY_PRE_FLAGS);
++	reg_write(spi, APPLE_SPI_DELAY_POST_CYCLES, hold_cycles);
++	reg_write(spi, APPLE_SPI_DELAY_POST,
++		  FIELD_PREP(APPLE_SPI_DELAY_CYCLES, hold_cycles) |
++		  APPLE_SPI_DELAY_POST_FLAGS);
++	reg_mask(spi, APPLE_SPI_SHIFTCFG, 0,
++		 APPLE_SPI_SHIFTCFG_OVERRIDE_CS);
++
++	dev_dbg(&device->dev,
++		"hardware CS setup=%u hold=%u cycles: pre=%#08x post=%#08x post_cycles=%#08x shiftcfg=%#08x\n",
++		setup_cycles, hold_cycles,
++		reg_read(spi, APPLE_SPI_DELAY_PRE),
++		reg_read(spi, APPLE_SPI_DELAY_POST),
++		reg_read(spi, APPLE_SPI_DELAY_POST_CYCLES),
++		reg_read(spi, APPLE_SPI_SHIFTCFG));
++	return 0;
++}
++
+ static bool apple_spi_prep_transfer(struct apple_spi *spi, struct spi_transfer *t)
+ {
+ 	u32 cr, fifo_threshold;
+@@ -491,6 +577,7 @@ static int apple_spi_probe(struct platform_device *pdev)
+ 	ctlr->bits_per_word_mask = SPI_BPW_RANGE_MASK(1, 32);
+ 	ctlr->prepare_message = apple_spi_prepare_message;
+ 	ctlr->set_cs = apple_spi_set_cs;
++	ctlr->set_cs_timing = apple_spi_set_cs_timing;
+ 	ctlr->transfer_one = apple_spi_transfer_one;
+ 	ctlr->use_gpio_descriptors = true;
+ 	ctlr->auto_runtime_pm = true;

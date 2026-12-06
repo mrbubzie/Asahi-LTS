@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.66
-pkgrel=3
+pkgrel=4
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -16,12 +16,18 @@ source=("https://cdn.kernel.org/pub/linux/kernel/v6.x/$_srcname.tar.xz"
         "asahi-$pkgver.patch"
         asahi-macsmc-macos27.patch
         asahi-dart-dma-aperture.patch
+        asahi-touchid-driver.patch
+        asahi-touchid-core.patch
+        touchid-integrate.py
         config)
 sha256sums=('ec20b4abccab56c0656ae93aa869d650b3436edb6a88cf557b66fb44911811a9'
             '61c9a61edeebee36332a73b03df8da83e5a13fb95545de6c889bef055e11fdf8'
             'b59d8e34d66df57294ef487c2b9c6b7306f2c0b40f3a30f00090495ae0a98ea7'
             '65db3510db30e318e170467a0d834cece188867cb36a5c81acc5c3c894b29a5a'
-            '3f54f64359265f68854b165fe1344f1695bcb661f286276b7143ac6098972d84')
+            '2db64cad6dcd461a0afa081f2a9b31b08b4aecd77586e6a0c8de87168e9bf8ce'
+            'bded0e304313843de5dd5de4152ebca34970c5f54f579420b20e58bfdf39b61f'
+            'd603871e01481fbbc96d0dc15c0ecc11bae88b7994531495ed71bcf0cf3573e4'
+            'f39c68e3f29d7a586a7e2d0beec6e2fe3f56f5422799f1a2166fd16e2c66d0ca')
 
 export KBUILD_BUILD_HOST=archlinux
 export KBUILD_BUILD_USER=linux-asahi-lts
@@ -38,6 +44,14 @@ prepare() {
   # An unreadable BCF0 key does not itself indicate a critically low battery.
   git apply "../asahi-macsmc-macos27.patch"
   git apply "../asahi-dart-dma-aperture.patch"
+
+  # Touch ID: Aurora's SEP/Mesa driver, ported to the Linux 6.18 Rust API.
+  # The stock Asahi sep.rs is only a boot skeleton; the Aurora driver replaces
+  # it wholesale, so remove it before the new-file patch recreates it.
+  rm drivers/soc/apple/sep.rs
+  git apply "../asahi-touchid-driver.patch"
+  patch -p1 --no-backup-if-mismatch -F3 < "../asahi-touchid-core.patch"
+  python3 "../touchid-integrate.py"
 
   # Linux 6.18.66 exposes DMA directions as associated constants.
   sed -i 's/bindings::dma_data_direction_DMA_TO_DEVICE/bindings::dma_data_direction::DMA_TO_DEVICE/g' \
@@ -95,11 +109,16 @@ PY
   cp ../config build/base/.config
   scripts/config --file build/base/.config --set-str LOCALVERSION "-asahi-lts-$pkgrel-ARCH"
 
+  # Trusted keys must be built in so the SEP module can register a source.
+  scripts/config --file build/base/.config \
+    -e TRUSTED_KEYS -d TRUSTED_KEYS_TPM -d TRUSTED_KEYS_TEE -m APPLE_SEP
+
   make O=build/base rustavailable
   make O=build/base olddefconfig
   make O=build/base prepare
 
-  for symbol in CONFIG_RUST=y CONFIG_DRM_ASAHI=y CONFIG_DRM_APPLE=m CONFIG_BRCMFMAC=m; do
+  for symbol in CONFIG_RUST=y CONFIG_DRM_ASAHI=y CONFIG_DRM_APPLE=m CONFIG_BRCMFMAC=m \
+                 CONFIG_APPLE_SEP=m CONFIG_TRUSTED_KEYS=y; do
     grep -Fx "$symbol" build/base/.config
   done
 
