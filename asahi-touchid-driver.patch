@@ -4188,10 +4188,9 @@ index 0000000..e0507f9
 +}
 diff --git a/drivers/soc/apple/image.rs b/drivers/soc/apple/image.rs
 new file mode 100644
-index 0000000..8d48892
 --- /dev/null
 +++ b/drivers/soc/apple/image.rs
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,264 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR MIT
 +// Copyright 2026 Dj
 +
@@ -4253,18 +4252,24 @@ index 0000000..8d48892
 +#[derive(Clone, Copy, PartialEq, Eq)]
 +pub(crate) enum Version {
 +    V1,
++    /// Negotiated from the `0x4d` capability word. Laid out as version 1, but
++    /// the payload hash covers the header through the
++    /// trailer, where version 1 stops before it.
++    V2,
 +}
 +
 +impl Version {
 +    pub(crate) const fn wire(self) -> u32 {
 +        match self {
 +            Version::V1 => 1,
++            Version::V2 => 2,
 +        }
 +    }
 +
 +    const fn digest_end(self) -> usize {
 +        match self {
 +            Version::V1 => OFF_TRAILER,
++            Version::V2 => HEADER_SIZE as usize,
 +        }
 +    }
 +}
@@ -4452,10 +4457,9 @@ index 0000000..8d48892
 +}
 diff --git a/drivers/soc/apple/keybag.rs b/drivers/soc/apple/keybag.rs
 new file mode 100644
-index 0000000..ca5287b
 --- /dev/null
 +++ b/drivers/soc/apple/keybag.rs
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,344 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR MIT
 +// Copyright 2026 Dj
 +
@@ -4467,10 +4471,9 @@ index 0000000..ca5287b
 +
 +use crate::shim;
 +use crate::store::crc16_ccitt_false;
-+use kernel::c_str;
 +use kernel::prelude::*;
 +
-+pub(crate) const KEYBAG_PATH: &CStr = c_str!("/var/lib/aurora-sep-keybag.bin");
++pub(crate) const KEYBAG_PATH: &CStr = c"/var/lib/aurora-sep-keybag.bin";
 +
 +#[derive(Clone, Copy, PartialEq, Eq)]
 +pub(crate) enum Slot {
@@ -4499,11 +4502,7 @@ index 0000000..ca5287b
 +
 +/// Only an `AsGenerated` UUID may be repaired on a mismatch; adopting one for a
 +/// read-back record would point it at a different bag and strand the real one.
-+#[derive(Clone, Copy, PartialEq, Eq)]
-+pub(crate) enum UuidProvenance {
-+    AsGenerated,
-+    ReadBackFromBag,
-+}
++pub(crate) use crate::keybag_identity::{SnapshotIdentity, UuidProvenance};
 +
 +impl UuidProvenance {
 +    fn state(self) -> u32 {
@@ -4725,6 +4724,26 @@ index 0000000..ca5287b
 +    )
 +}
 +
++/// Commits a bag named by the host-generated UUID it was created with: the
++/// 13.5 enclave keeps an identity bag itself and loads it by that UUID.
++pub(crate) fn write_generated_uuid(
++    slot: Slot,
++    wrapped: &[u8],
++    uuid: &[u8; UUID_LEN],
++    secret: &[u8],
++) -> Result<()> {
++    if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED || secret.len() > MAX_WRAPPED {
++        return Err(EINVAL);
++    }
++    write_record(
++        slot,
++        UuidProvenance::AsGenerated.state(),
++        wrapped,
++        uuid,
++        secret,
++    )
++}
++
 +/// Replaces only the wrapped blob. The enclave ratchets bag material while a bag
 +/// is active, so this snapshot must be re-taken at the catacomb-save commit or
 +/// the enclave answers a later restore empty.
@@ -4732,6 +4751,7 @@ index 0000000..ca5287b
 +    slot: Slot,
 +    fresh: &[u8],
 +    snapshot_uuid: &[u8; UUID_LEN],
++    identity: &SnapshotIdentity,
 +) -> Result<()> {
 +    if fresh.is_empty() || fresh.len() > MAX_WRAPPED {
 +        return Err(EINVAL);
@@ -4740,8 +4760,9 @@ index 0000000..ca5287b
 +        State::Present(stored) => stored,
 +        State::Absent(_) => return Err(ENOENT),
 +    };
-+    if stored.uuid() != snapshot_uuid {
-+        // A snapshot of a different bag would strand the stored one.
++    if !identity.accepts(stored.uuid(), stored.uuid_provenance(), snapshot_uuid) {
++        // Reject a different bag or changed host identity. The generated
++        // Sepos13 lookup UUID is not the UUID returned by COPY_KEYBAG_UUID.
 +        return Err(EPERM);
 +    }
 +    write_record(
@@ -15921,10 +15942,9 @@ index 0000000..c66589d
 +}
 diff --git a/drivers/soc/apple/sks.rs b/drivers/soc/apple/sks.rs
 new file mode 100644
-index 0000000..775cfd4
 --- /dev/null
 +++ b/drivers/soc/apple/sks.rs
-@@ -0,0 +1,1213 @@
+@@ -0,0 +1,1325 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR MIT
 +// Copyright 2026 Dj
 +//! SEP key store (SKS, endpoint `0x12`): key-bag and key-management request/reply
@@ -16191,6 +16211,15 @@ index 0000000..775cfd4
 +        Some(parsed.body)
 +    }
 +
++    /// The IPC header version: 1 unless the 13.5 endpoint init negotiated 2.
++    pub(crate) fn sks_ipc_version(&self) -> image::Version {
++        if self.sks_header_version.load(Relaxed) == 2 {
++            image::Version::V2
++        } else {
++            image::Version::V1
++        }
++    }
++
 +    pub(crate) fn sks_timestamp_us(&self) -> u64 {
 +        crate::shim::boottime_ns() / 1000
 +    }
@@ -16204,7 +16233,7 @@ index 0000000..775cfd4
 +    }
 +
 +    fn sks_seal(&self, op: &crate::sks::SksOp, body: &image::Body) -> Result<SksRequest> {
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), body)?;
 +        let len = self.sks_image_len(&img)?;
 +        Ok(SksRequest {
 +            name: op.name(),
@@ -16223,6 +16252,90 @@ index 0000000..775cfd4
 +        self.sks_seal(&op, &body)
 +    }
 +
++    /// `0x2a` set_env in its "false" form, the environment the key store is
++    /// given at endpoint init: a 0x40c-byte environment
++    /// `{1, mode, 4, 0x400 zero bytes}`, sent as struct version 0, u64 1 and
++    /// the environment as a blob.
++    fn sks_req_set_env(&self, mode: u32) -> Result<SksRequest> {
++        let op = crate::sks::sks_set_env();
++        let mut env = KVec::new();
++        env.resize(crate::sks::SKS_SET_ENV_LEN, 0u8, GFP_KERNEL)?;
++        env[0..4].copy_from_slice(&1u32.to_le_bytes());
++        env[4..8].copy_from_slice(&mode.to_le_bytes());
++        env[8..12].copy_from_slice(&crate::sks::SKS_SET_ENV_FALSE.to_le_bytes());
++        let mut body = image::Body::new();
++        body.put_u32(0)?;
++        body.put_u64(1)?;
++        body.put_blob(&env)?;
++        self.sks_seal(&op, &body)
++    }
++
++    /// Endpoint init on the 13.5 key store, before any other request: `0x4d`,
++    /// whose capability word sets the IPC header version to `min(word, 2)`,
++    /// then `set_env`. Returns false if the key store must stay closed this
++    /// boot.
++    /// The variant-5 key store sends nothing here.
++    pub(crate) fn sks_init_endpoint(&self) -> bool {
++        let profile::KeyStore::Sepos13 {
++            cpx_encryption_mode,
++        } = self.profile.key_store
++        else {
++            self.sks_initialized.store(true, Relaxed);
++            return true;
++        };
++
++        let Some(out) = self.sks_send(self.sks_req_get_capabilities()) else {
++            dev_err!(self.dev, "sks: GET_CAPABILITIES got no reply\n");
++            return false;
++        };
++        // Reply: struct version 0, u64 capability word, blob.
++        let word = self
++            .sks_report_response(c"GET_CAPABILITIES", &out)
++            .filter(|body| out.reply.status == 0 && body.len() >= 12)
++            .map(|body| u64::from_le_bytes(body[4..12].try_into().unwrap()));
++        match word {
++            // Version 0 leaves out the header fields the payload hash covers.
++            Some(0) | None => {
++                dev_err!(
++                    self.dev,
++                    "sks: GET_CAPABILITIES status {}, no usable capability word\n",
++                    out.reply.status
++                );
++                return false;
++            }
++            Some(word) => {
++                let version = if word < 2 { 1 } else { 2 };
++                self.sks_header_version.store(version, Relaxed);
++                dev_info!(
++                    self.dev,
++                    "sks: capability word {}, IPC header version {}\n",
++                    word,
++                    version
++                );
++            }
++        }
++
++        let Some(out) = self.sks_send(self.sks_req_set_env(cpx_encryption_mode)) else {
++            dev_err!(self.dev, "sks: SET_ENV got no reply\n");
++            return false;
++        };
++        // The reply is the struct-version word 0 alone (0x…4c44-4c5c).
++        let accepted = self
++            .sks_report_response(c"SET_ENV", &out)
++            .is_some_and(|body| body.len() == 4 && image::operation_status(body) == Some(0));
++        if out.reply.status != 0 || !accepted {
++            dev_err!(
++                self.dev,
++                "sks: SET_ENV (cpx-encryption-mode {}) refused: status {}\n",
++                cpx_encryption_mode,
++                out.reply.status
++            );
++            return false;
++        }
++        self.sks_initialized.store(true, Relaxed);
++        true
++    }
++
 +    /// `0x0d` designate.
 +    fn sks_req_designate(&self, d: &crate::sks::Designation, secret: &[u8]) -> Result<SksRequest> {
 +        let mut body = image::Body::new();
@@ -16234,7 +16347,7 @@ index 0000000..775cfd4
 +        // Flags is a u64, not u32; a u32 leaves the body short -> enclave answers -13.
 +        body.put_u64(crate::sks::SKS_DESIGNATE_FLAGS)?;
 +
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg = crate::sks::encode_sks_designate(self.sks_next_seq(), len).ok_or(EINVAL)?;
 +        Ok(SksRequest {
@@ -16253,7 +16366,7 @@ index 0000000..775cfd4
 +        body.put_u32(0)?;
 +        body.put_u64(crate::sks::SKS_CLIENT_ID)?;
 +        body.put_i32(handle.value())?;
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg = crate::sks::encode_sks_unload_keybag(self.sks_next_seq(), len).ok_or(EINVAL)?;
 +        Ok(SksRequest {
@@ -16290,7 +16403,7 @@ index 0000000..775cfd4
 +        body.put_i32(LockState::Unlocked.wire())?;
 +        body.put_blob(secret)?;
 +        body.put_u64(SKS_LOCK_STATE_FLAGS)?;
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg =
 +            crate::sks::encode_sks_change_lock_state(self.sks_next_seq(), len).ok_or(EINVAL)?;
@@ -16337,7 +16450,7 @@ index 0000000..775cfd4
 +        body.put_u64(crate::sks::SKS_CLIENT_ID)?;
 +        body.put_blob(wrapped)?;
 +
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg = crate::sks::encode_sks_load(self.sks_next_seq(), len).ok_or(EINVAL)?;
 +        Ok(SksRequest {
@@ -16373,7 +16486,7 @@ index 0000000..775cfd4
 +        body.put_u64(0)?;
 +        body.put_u64(0)?;
 +        body.put_blob(&[])?;
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg = crate::sks::encode_sks_create(self.sks_next_seq(), len).ok_or(EINVAL)?;
 +        Ok(SksRequest {
@@ -16564,7 +16677,7 @@ index 0000000..775cfd4
 +        body.put_blob(secret)?;
 +        // Trailing u64 goes after the blob (`0x18` puts it before).
 +        body.put_u64(SKS_LOCK_STATE_FLAGS)?;
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg =
 +            crate::sks::encode_sks_change_lock_state(self.sks_next_seq(), len).ok_or(EINVAL)?;
@@ -16589,7 +16702,7 @@ index 0000000..775cfd4
 +        body.put_blob(secret)?;
 +        body.put_blob(acm_context)?;
 +        body.put_u64(0)?;
-+        let img = image::build_request(image::Version::V1, self.sks_timestamp_us(), &body)?;
++        let img = image::build_request(self.sks_ipc_version(), self.sks_timestamp_us(), &body)?;
 +        let len = self.sks_image_len(&img)?;
 +        let msg = crate::sks::encode_sks_verify_secret(self.sks_next_seq(), len).ok_or(EINVAL)?;
 +        Ok(SksRequest {
@@ -16613,6 +16726,9 @@ index 0000000..775cfd4
 +    }
 +
 +    pub(crate) fn sks_health_check(&self, why: &CStr) -> Option<Healthy> {
++        if !self.sks_initialized.load(Relaxed) {
++            return None;
++        }
 +        let Some(out) = self.sks_send(self.sks_req_get_capabilities()) else {
 +            dev_err!(
 +                self.dev,
@@ -16720,18 +16836,22 @@ index 0000000..775cfd4
 +    }
 +
 +    pub(crate) fn resnapshot_identity_keybag(&self) -> bool {
-+        let special = {
++        let (special, identity) = {
 +            let material = self.enrol_material.lock();
 +            let Some(material) = material.as_ref() else {
 +                return false;
 +            };
-+            material.special
++            let Some(identity) = material.snapshot_identity else {
++                dev_err!(self.dev, "sks: refusing snapshot without a recovered-bag identity binding\n");
++                return false;
++            };
++            (material.special, identity)
 +        };
 +
 +        let Some(out) = self.sks_send(self.sks_req_copy_keybag_special(special)) else {
 +            return false;
 +        };
-+        let Some(wrapped) = self.wrapped_from_copy_reply(&out, c_str!("the designated identity bag"))
++        let Some(wrapped) = self.wrapped_from_copy_reply(&out, c"the designated identity bag")
 +        else {
 +            return false;
 +        };
@@ -16743,7 +16863,7 @@ index 0000000..775cfd4
 +            return false;
 +        };
 +
-+        match keybag::replace_wrapped(keybag::Slot::Identity, &wrapped, &uuid) {
++        match keybag::replace_wrapped(keybag::Slot::Identity, &wrapped, &uuid, &identity) {
 +            Ok(()) => true,
 +            Err(e) => {
 +                dev_err!(
@@ -17136,6 +17256,18 @@ index 0000000..775cfd4
 +        seq: b[2],
 +        status: b[3] as i8,
 +        response_size: u16::from_le_bytes([b[6], b[7]]),
++    }
++}
++
++pub(crate) const SKS_SET_ENV_LEN: usize = 12 + 0x400;
++
++pub(crate) const SKS_SET_ENV_FALSE: u32 = 4;
++
++const OP_SKS_SET_ENV: u8 = 0x2a;
++pub(crate) fn sks_set_env() -> SksOp {
++    SksOp {
++        opcode: OP_SKS_SET_ENV,
++        name: c"SET_ENV",
 +    }
 +}
 diff --git a/drivers/soc/apple/store.rs b/drivers/soc/apple/store.rs
@@ -19840,3 +19972,104 @@ index 0000000..81467fe
 +#define SEP_BIO_ATTEST       _IOWR(SEP_BIO_IOC_MAGIC, 0x0a, struct sep_bio_attest)
 +
 +#endif /* _UAPI_LINUX_APPLE_SEP_H */
+diff --git a/drivers/soc/apple/keybag_identity.rs b/drivers/soc/apple/keybag_identity.rs
+new file mode 100644
+--- /dev/null
++++ b/drivers/soc/apple/keybag_identity.rs
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: GPL-2.0-only OR MIT
++//! Keeps a persisted lookup identity distinct from the enclave bag identity.
++
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) enum UuidProvenance {
++    AsGenerated,
++    ReadBackFromBag,
++}
++
++/// Binding established from a successfully recovered source handle. A snapshot
++/// must identify that same bag, without changing the host's lookup identity.
++#[derive(Clone, Copy)]
++pub(crate) struct SnapshotIdentity {
++    record_uuid: [u8; 16],
++    provenance: UuidProvenance,
++    bag_uuid: [u8; 16],
++}
++
++impl SnapshotIdentity {
++    pub(crate) fn from_loaded(
++        record_uuid: [u8; 16],
++        provenance: UuidProvenance,
++        source_bag_uuid: [u8; 16],
++        loaded_by_generated_uuid: bool,
++    ) -> Option<Self> {
++        if loaded_by_generated_uuid {
++            if provenance != UuidProvenance::AsGenerated {
++                return None;
++            }
++        } else if record_uuid != source_bag_uuid {
++            return None;
++        }
++        Some(Self { record_uuid, provenance, bag_uuid: source_bag_uuid })
++    }
++
++    pub(crate) fn accepts(
++        &self,
++        record_uuid: &[u8; 16],
++        provenance: UuidProvenance,
++        snapshot_uuid: &[u8; 16],
++    ) -> bool {
++        self.record_uuid == *record_uuid
++            && self.provenance == provenance
++            && self.bag_uuid == *snapshot_uuid
++    }
++}
++
++#[cfg(CONFIG_APPLE_SEP_KUNIT_TEST)]
++#[::kernel::macros::kunit_tests(apple_sep_keybag_identity)]
++mod tests {
++    use super::*;
++    use kernel::prelude::*;
++
++    const LOOKUP: [u8; 16] = [1; 16];
++    const BAG: [u8; 16] = [2; 16];
++    const OTHER: [u8; 16] = [3; 16];
++
++    #[test]
++    fn sepos13_keeps_lookup_and_bag_identities_distinct() -> Result {
++        let proof = SnapshotIdentity::from_loaded(LOOKUP, UuidProvenance::AsGenerated, BAG, true)
++            .ok_or(EINVAL)?;
++        assert!(proof.accepts(&LOOKUP, UuidProvenance::AsGenerated, &BAG));
++        assert!(!proof.accepts(&BAG, UuidProvenance::AsGenerated, &BAG));
++        assert!(!proof.accepts(&LOOKUP, UuidProvenance::AsGenerated, &LOOKUP));
++        Ok(())
++    }
++
++    #[test]
++    fn changed_record_or_designated_bag_is_rejected() -> Result {
++        let proof = SnapshotIdentity::from_loaded(LOOKUP, UuidProvenance::AsGenerated, BAG, true)
++            .ok_or(EINVAL)?;
++        assert!(!proof.accepts(&OTHER, UuidProvenance::AsGenerated, &BAG));
++        assert!(!proof.accepts(&LOOKUP, UuidProvenance::ReadBackFromBag, &BAG));
++        assert!(!proof.accepts(&LOOKUP, UuidProvenance::AsGenerated, &OTHER));
++        Ok(())
++    }
++
++    #[test]
++    fn blob_recovery_keeps_strict_uuid_equality() -> Result {
++        for provenance in [UuidProvenance::AsGenerated, UuidProvenance::ReadBackFromBag] {
++            assert!(SnapshotIdentity::from_loaded(LOOKUP, provenance, BAG, false).is_none());
++            let proof = SnapshotIdentity::from_loaded(BAG, provenance, BAG, false).ok_or(EINVAL)?;
++            assert!(proof.accepts(&BAG, provenance, &BAG));
++            assert!(!proof.accepts(&BAG, provenance, &OTHER));
++        }
++        Ok(())
++    }
++
++    #[test]
++    fn readback_record_cannot_claim_generated_lookup() {
++        assert!(
++            SnapshotIdentity::from_loaded(LOOKUP, UuidProvenance::ReadBackFromBag, BAG, true)
++                .is_none()
++        );
++    }
++}
