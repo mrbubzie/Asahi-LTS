@@ -151,6 +151,16 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinuxarm
           pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl-podlators
+          # Perl may advertise perl-podlators without shipping its executable.
+          if ! command -v pod2man >/dev/null; then
+            pacman -S --noconfirm --needed perl
+            if ! command -v pod2man >/dev/null; then
+              PERL_MM_USE_DEFAULT=1 cpan -T Pod::Man
+            fi
+          fi
+          export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/local/bin:/usr/bin:/bin:$PATH"
+          command -v pod2man
+          pod2man --version
           useradd -m builder
           cp -a /recipe/userspace/packages /build
           chown -R builder:builder /build
@@ -160,7 +170,7 @@ jobs:
             export PKGDEST=/build/artifacts
             export PKGEXT=.pkg.tar.zst
             install -d -o builder -g builder "$PKGDEST"
-            runuser -u builder -- env PKGDEST="$PKGDEST" PKGEXT="$PKGEXT" makepkg --noconfirm --cleanbuild
+            runuser -u builder -- env PATH="$PATH" PKGDEST="$PKGDEST" PKGEXT="$PKGEXT" makepkg --noconfirm --cleanbuild
             mapfile -t files < <(find "$PKGDEST" -maxdepth 1 -type f -name "$pkg-[0-9]*.pkg.tar.zst")
             if [ "${#files[@]}" -ne 1 ]; then
               echo "Expected one package for $pkg; found ${#files[@]}" >&2
