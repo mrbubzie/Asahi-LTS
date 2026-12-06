@@ -13,3 +13,9 @@ Recovered keybag_identity.rs, keybag persistence and SKS endpoint initialization
 
 ## Repair v3
 Replaced all five remaining native C-string literals with the Linux 6.18 kernel c_str! macro and imported it in keybag.rs. Updated PKGBUILD checksum. Based on the 16:53 UTC compile log; no ARM64 compile or hardware validation performed.
+
+## Runtime revision 5
+Explicit final module linker output section merges C and Rust __param inputs without removing records. Build checks one section and all ten parameter names, plus the J413 SEP alias. Existing warm-attach device-tree logic remains unchanged. Missing live manifests remain unresolved; inspect active DT alias and bootloader handoff before enabling writes. No hardware test performed.
+
+## 6.18.67 update
+Official kernel.org SHA-256 pinned. Existing 6.18.66 downstream patch retained, with strict application check on the new base. Revision 5 linker fix retained; package release reset to 1. New-base patch application and ARM64 runtime remain untested. Userspace recipes unchanged.
