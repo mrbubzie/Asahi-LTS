@@ -26,7 +26,7 @@ sha256sums=('ec20b4abccab56c0656ae93aa869d650b3436edb6a88cf557b66fb44911811a9'
             '65db3510db30e318e170467a0d834cece188867cb36a5c81acc5c3c894b29a5a'
             '2db64cad6dcd461a0afa081f2a9b31b08b4aecd77586e6a0c8de87168e9bf8ce'
             'bded0e304313843de5dd5de4152ebca34970c5f54f579420b20e58bfdf39b61f'
-            'd603871e01481fbbc96d0dc15c0ecc11bae88b7994531495ed71bcf0cf3573e4'
+            'f2e85be836bfa2993dc73b78df17bce0f81c3161cd81d519d34cfb92d93cba3c'
             'f39c68e3f29d7a586a7e2d0beec6e2fe3f56f5422799f1a2166fd16e2c66d0ca')
 
 export KBUILD_BUILD_HOST=archlinux

@@ -38,6 +38,7 @@ config APPLE_SEP
 \tdepends on PM
 \tdepends on RUST
 \tdepends on RUST_APPLE_MAILBOX
+\tdepends on RUST_FW_LOADER_ABSTRACTIONS
 \tdepends on HW_RANDOM
 \tdepends on TRUSTED_KEYS
 \tdepends on CRYPTO
@@ -48,7 +49,6 @@ config APPLE_SEP
 \tselect CRYPTO_GCM
 \tselect CRYPTO_ECDH
 \tselect APPLE_SEP_FV_INTERFACE
-\tselect RUST_FW_LOADER_ABSTRACTIONS
 \thelp
 \t  Driver for the Apple SEP (Secure Enclave Processor) on Apple silicon.
 \t  It drives the Touch ID fingerprint sensor over a /dev/sep-bio character
