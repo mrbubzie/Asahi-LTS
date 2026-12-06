@@ -76,7 +76,7 @@ jobs:
           CONFIG
 
           runuser -u builder -- rustup toolchain install 1.93.1 \
-            --profile minimal --component rust-src
+            --profile minimal --component rust-src --component rustfmt
 
           expected_packages=$(runuser -u builder -- \
             makepkg --config /build/makepkg-ci.conf --packagelist)
