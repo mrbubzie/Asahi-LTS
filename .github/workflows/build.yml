@@ -152,7 +152,7 @@ jobs:
           pacman-key --populate archlinuxarm
           pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl curl
           # Install the real pod2man tool without requiring a CPAN client.
-          export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/local/bin:/usr/bin:/bin:$PATH"
+          export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/local/bin:/usr/bin:/bin:$PATH"
           if ! command -v pod2man >/dev/null && pacman -Si perl-podlators >/dev/null 2>&1; then
             pacman -S --needed --noconfirm perl-podlators
           fi
@@ -175,7 +175,8 @@ jobs:
             )
             rm -rf "$podtmp"
           fi
-          command -v pod2man
+          hash -r
+          command -v pod2man || { echo "pod2man missing; PATH=$PATH" >&2; ls -l /usr/bin/site_perl/ >&2; exit 1; }
           printf '=head1 NAME\n\nprobe - build probe\n\n=cut\n' | pod2man > /tmp/pod2man-probe.1
           test -s /tmp/pod2man-probe.1
           useradd -m builder
