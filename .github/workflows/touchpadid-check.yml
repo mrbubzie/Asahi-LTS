@@ -1,0 +1,98 @@
+name: Touch ID quick compile check
+
+# Applies every patch, configures the kernel and compiles ONLY the Touch ID
+# driver, the trusted-keys core, the SPI driver and the Apple device trees.
+# Rust and C errors show up in minutes instead of after a full kernel build.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/touchid-check.yml'
+      - 'asahi-touchid-*.patch'
+      - touchid-integrate.py
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Bootstrap native Arch Linux ARM
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --retry 4 -fsSL \
+            https://mi.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz |
+            docker import --platform linux/arm64 - asahi-lts-build:local
+
+      - name: Apply patches and compile the Touch ID pieces
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          docker run --rm -i --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE:/recipe:ro" \
+            -v "$GITHUB_WORKSPACE/output:/output" \
+            asahi-lts-build:local /bin/bash -s <<'CHECK'
+          set -uo pipefail
+          sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+          printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' \
+            > /etc/pacman.d/mirrorlist
+          pacman-key --init
+          pacman-key --populate archlinuxarm
+          pacman -Syu --needed --noconfirm base-devel bc cpio dtc git kmod libelf \
+            clang pahole perl python rustup rust-bindgen curl
+
+          useradd --create-home builder
+          install -d -o builder -g builder /build
+          install -o builder -g builder -m644 \
+            /recipe/PKGBUILD /recipe/config /recipe/asahi-*.patch \
+            /recipe/touchid-integrate.py /build/
+          cd /build
+          runuser -u builder -- rustup toolchain install 1.93.1 \
+            --profile minimal --component rust-src
+
+          # Download, extract, patch, configure and prepare (no full build).
+          runuser -u builder -- makepkg --nobuild --noconfirm \
+            2>&1 | tee /output/01-prepare.log
+          if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+            echo "PREPARE FAILED: patches or configuration did not apply" >&2
+            exit 1
+          fi
+
+          cd /build/src/linux-6.18.66
+          export RUSTUP_TOOLCHAIN=1.93.1 ARCH=arm64
+          runuser -u builder -- env RUSTUP_TOOLCHAIN=1.93.1 ARCH=arm64 \
+            make O=build/base -k -j"$(nproc)" \
+              drivers/soc/apple/ security/keys/ drivers/spi/ \
+              arch/arm64/boot/dts/apple/ \
+            2>&1 | tee /output/02-compile.log
+          status=${PIPESTATUS[0]}
+          grep -E 'error(\[|:)|\*\*\* \[' /output/02-compile.log \
+            > /output/03-errors.txt || true
+          echo "make exit status: $status" | tee -a /output/03-errors.txt
+          exit "$status"
+          CHECK
+
+      - name: Show errors
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          ls -la output
+          head -c 20000 output/03-errors.txt
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: touchid-check-logs
+          path: ${{ github.workspace }}/output/*
