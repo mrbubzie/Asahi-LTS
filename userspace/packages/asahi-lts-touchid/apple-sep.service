@@ -1,0 +1,9 @@
+[Unit]
+Description=Asahi LTS Secure Enclave
+ConditionPathExists=/dev/disk/by-partlabel/iBootSystemContainer
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/modprobe apple_sep
+[Install]
+WantedBy=multi-user.target
