@@ -1,6 +1,6 @@
 pkgname=m1n1-asahi-lts
 pkgver=2.0.1
-pkgrel=1
+pkgrel=2
 pkgdesc='Official Asahi m1n1 stage 2 with SEP handoff fixes'
 arch=(aarch64)
 url=https://github.com/AsahiLinux/m1n1
