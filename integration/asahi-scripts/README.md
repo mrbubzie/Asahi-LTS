@@ -1,0 +1,1 @@
+Use official Asahi scripts as the base. The included helper configures LTS DTBs without replacing the upstream updater. A full replacement package is deferred until the upstream packaging layout can be inspected. Do not remove aurora-scripts until the official replacement and its dependencies are available.
