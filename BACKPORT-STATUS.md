@@ -30,3 +30,6 @@ Snapshot comparison 201be96df5654336bdcbe1da2103f193d7a0b940 to 8e06d4a23baec51d
 
 ## 6.18.67 revision 6 candidate
 Added upstream dpavservep.c EDID bounds, response layout/length/return-code and timeout fixes; audio.c descriptor limit; iomfb.c EDID property cleanup. All three apply cleanly against reconstructed downstream 6.18.66 new-file contents. Generic UCSI race and debugfs bounds patches are in backport-review/ for review only, not applied by PKGBUILD: exact 6.18.67 generic source unavailable, so applicability and duplicate status are unknown. No full compile or hardware test. Existing revision 5 patches retained.
+
+## Revision 7 compile repair
+Removed only the AFK firmware 14.7 reply hunk: the LTS driver lacks DCP_FIRMWARE_V_14_7 and corresponding firmware support. Retained all other revision 6 changes; UCSI remains review-only. Full compile and hardware validation pending.
