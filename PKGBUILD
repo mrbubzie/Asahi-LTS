@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.67
-pkgrel=4
+pkgrel=5
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -16,6 +16,7 @@ source=("https://cdn.kernel.org/pub/linux/kernel/v6.x/$_srcname.tar.xz"
         "asahi-6.18.66.patch"
         asahi-macsmc-macos27.patch
         asahi-dart-dma-aperture.patch
+        asahi-wip-critical.patch
         asahi-touchid-driver.patch
         asahi-touchid-core.patch
         touchid-integrate.py
@@ -24,6 +25,7 @@ sha256sums=('5101aecb9198c8153f6915b5f5186333b8e5f01b7f19ae465f39c14dc3a0a54c'
             '61c9a61edeebee36332a73b03df8da83e5a13fb95545de6c889bef055e11fdf8'
             'b59d8e34d66df57294ef487c2b9c6b7306f2c0b40f3a30f00090495ae0a98ea7'
             '65db3510db30e318e170467a0d834cece188867cb36a5c81acc5c3c894b29a5a'
+            '7bea13f51912d9a1a9b4d69e0f19ecd8e4b2f18e1b7ff7ab989867dbab0746b7'
             'e9c8ed3cb9282d7055a6bff30ab6d7f82e1f96b96cde4d02fae766eb8962cec9'
             'bded0e304313843de5dd5de4152ebca34970c5f54f579420b20e58bfdf39b61f'
             '3195b0064e551ab4edff4a501f21c6d27384843297f5513fe54776a1227e2cda'
@@ -76,6 +78,8 @@ PYPARAM
   # An unreadable BCF0 key does not itself indicate a critically low battery.
   git apply "../asahi-macsmc-macos27.patch"
   git apply "../asahi-dart-dma-aperture.patch"
+  git apply --check "../asahi-wip-critical.patch"
+  git apply "../asahi-wip-critical.patch"
 
   # Touch ID: Aurora's SEP/Mesa driver, ported to the Linux 6.18 Rust API.
   # The stock Asahi sep.rs is only a boot skeleton; the Aurora driver replaces

@@ -24,3 +24,6 @@ Revision 2: port T8112 zero-offset DMA window from supplied Aurora profile.rs; o
 
 ## Revision 3
 Diagnostic-only SEP transport instrumentation: log FIFO control status at RX enable and before/after TX, plus warm registration return status. No protocol or lifecycle replacement; no additional registration, no xART changes. Full compile and hardware testing pending.
+
+## 6.18.67 revision 5 candidate
+Snapshot comparison 201be96df5654336bdcbe1da2103f193d7a0b940 to 8e06d4a23baec51dc8744fe91d4f13398814a299. Selected changes apply cleanly to files reconstructed from the existing Asahi patch: drivers/gpu/drm/apple/parser.c, drivers/gpu/drm/apple/dcp.c, drivers/gpu/drm/apple/afk.c. No full source build or hardware test; not a complete security audit. Parser allocation uses kcalloc for 6.18 compatibility if included. Other WIP changes excluded pending review.
