@@ -264,6 +264,9 @@ jobs:
           echo "${UPSTREAM_REF#v}" > version.txt
           git clone https://github.com/AsahiLinux/m1n1.git upstream
           git -C upstream checkout --detach "$UPSTREAM_REF"
+          if [[ "$UPSTREAM_REF" == v2.0.1 ]]; then
+            test "$(git -C upstream rev-parse HEAD)" = 5e3a756398bfe50189a1018ff2b876d61d395c08
+          fi
           git -C upstream submodule update --init --recursive
           python3 integration/m1n1/apply.py upstream
           git -C upstream diff --check
@@ -274,7 +277,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential clang lld imagemagick
           rustup target add aarch64-unknown-none-softfloat
-          make -C upstream -j2 ARCH= CHAINLOADING=1 BUILTIN_LOGO=bootlogo
+          make -C upstream -j2 ARCH= CHAINLOADING=1 RELEASE=1 BUILTIN_LOGO=bootlogo
           test -s upstream/build/m1n1.bin
       - name: Package stage2
         run: bash integration/package.sh m1n1
