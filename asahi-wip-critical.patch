@@ -97,3 +97,109 @@
  
  	if (subtype == EPIC_SUBTYPE_STD_SERVICE)
  		return afk_recv_handle_std_service(
+--- a/drivers/gpu/drm/apple/epic/dpavservep.c
++++ b/drivers/gpu/drm/apple/epic/dpavservep.c
+@@ -68,10 +68,10 @@
+ } __packed;
+ 
+ struct dpavserv_copy_edid_cmd {
+-	__le64 max_size;
+-	u8 _pad1[24];
+-	__le64 used_size;
+-	u8 _pad2[8];
++	__le32 max_size;
++	u8 _pad1[28];
++	__le32 used_size;
++	u8 _pad2[12];
+ } __packed;
+ 
+ #define EDID_LEADING_DATA_SIZE		8
+@@ -81,10 +81,12 @@
+ #define EDID_BUF_SIZE			(EDID_LEADING_DATA_SIZE + EDID_MAX_SIZE)
+ 
+ struct dpavserv_copy_edid_resp {
+-	__le64 max_size;
+-	u8 _pad1[24];
+-	__le64 used_size;
+-	u8 _pad2[8];
++	__le32 max_size;
++	u8 _pad1[12];
++	__le32 retcode;
++	u8 _pad2[12];
++	__le32 used_size;
++	u8 _pad3[12];
+ 	u8 data[];
+ } __packed;
+ 
+@@ -160,28 +162,27 @@
+ 	struct dpavserv_copy_edid_cmd cmd;
+ 	struct dpavserv_copy_edid_resp *resp __free(kfree) = NULL;
+ 	int num_blocks;
+-	u64 data_size;
++	u32 data_size;
+ 	int ret;
+ 
+ 	memset(&cmd, 0, sizeof(cmd));
+-	cmd.max_size = cpu_to_le64(EDID_BUF_SIZE);
++	cmd.max_size = cpu_to_le32(EDID_BUF_SIZE);
+ 	resp = kzalloc(sizeof(*resp) + EDID_BUF_SIZE, GFP_KERNEL);
+ 	if (!resp)
+ 		return ERR_PTR(-ENOMEM);
+ 
+ 	ret = afk_service_call(service, 1, 7, &cmd, sizeof(cmd), EDID_BUF_SIZE, resp,
+-			       sizeof(resp) + EDID_BUF_SIZE, 0);
++			       sizeof(*resp) + EDID_BUF_SIZE, 0);
+ 	if (ret < 0)
+ 		return ERR_PTR(ret);
+ 
+-	if (le64_to_cpu(resp->max_size) != EDID_BUF_SIZE)
++	if (le32_to_cpu(resp->max_size) != EDID_BUF_SIZE ||
++	    le32_to_cpu(resp->retcode))
+ 		return ERR_PTR(-EIO);
+ 
+-	// print_hex_dump(KERN_DEBUG, "dpavserv EDID cmd: ", DUMP_PREFIX_NONE,
+-	// 	       16, 1, resp, 192, true);
+-
+-	data_size = le64_to_cpu(resp->used_size);
+-	if (data_size < EDID_LEADING_DATA_SIZE + EDID_BLOCK_SIZE)
++	data_size = le32_to_cpu(resp->used_size);
++	if (data_size > EDID_BUF_SIZE ||
++	    data_size < EDID_LEADING_DATA_SIZE + EDID_BLOCK_SIZE)
+ 		return ERR_PTR(-EIO);
+ 
+ 	num_blocks = resp->data[EDID_LEADING_DATA_SIZE + EDID_EXT_BLOCK_COUNT_OFFSET];
+@@ -226,8 +227,8 @@
+ 
+ 	ret = wait_for_completion_timeout(&dcp->dcpavserv.enable_completion,
+ 					  msecs_to_jiffies(1000));
+-	if (ret >= 0)
+-		return 0;
+-
+-	return ret;
+-}
++	if (ret == 0)
++		return -ETIMEDOUT;
++
++	return 0;
++}
+--- a/drivers/gpu/drm/apple/audio.c
++++ b/drivers/gpu/drm/apple/audio.c
+@@ -279,7 +279,7 @@
+ 	hw.info = SNDRV_PCM_INFO_MMAP | SNDRV_PCM_INFO_MMAP_VALID |
+ 			  SNDRV_PCM_INFO_INTERLEAVED;
+ 	hw.periods_min = 2;
+-	hw.periods_max = UINT_MAX;
++	hw.periods_max = 64; /* same as SIO_NO_DESC_SLOTS */
+ 	hw.period_bytes_min = 256;
+ 	hw.period_bytes_max = SIZE_MAX; // TODO dma_get_max_seg_size(dma_dev);
+ 	hw.buffer_bytes_max = SIZE_MAX;
+--- a/drivers/gpu/drm/apple/iomfb.c
++++ b/drivers/gpu/drm/apple/iomfb.c
+@@ -245,6 +245,7 @@
+ 	if (!connector->connected) {
+ 		drm_edid_free(connector->drm_edid);
+ 		connector->drm_edid = NULL;
++		drm_edid_connector_update(&connector->base, connector->drm_edid);
+ 	}
+ 
+ 	/*

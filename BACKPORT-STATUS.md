@@ -27,3 +27,6 @@ Diagnostic-only SEP transport instrumentation: log FIFO control status at RX ena
 
 ## 6.18.67 revision 5 candidate
 Snapshot comparison 201be96df5654336bdcbe1da2103f193d7a0b940 to 8e06d4a23baec51dc8744fe91d4f13398814a299. Selected changes apply cleanly to files reconstructed from the existing Asahi patch: drivers/gpu/drm/apple/parser.c, drivers/gpu/drm/apple/dcp.c, drivers/gpu/drm/apple/afk.c. No full source build or hardware test; not a complete security audit. Parser allocation uses kcalloc for 6.18 compatibility if included. Other WIP changes excluded pending review.
+
+## 6.18.67 revision 6 candidate
+Added upstream dpavservep.c EDID bounds, response layout/length/return-code and timeout fixes; audio.c descriptor limit; iomfb.c EDID property cleanup. All three apply cleanly against reconstructed downstream 6.18.66 new-file contents. Generic UCSI race and debugfs bounds patches are in backport-review/ for review only, not applied by PKGBUILD: exact 6.18.67 generic source unavailable, so applicability and duplicate status are unknown. No full compile or hardware test. Existing revision 5 patches retained.
