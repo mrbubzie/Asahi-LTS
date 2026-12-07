@@ -1,16 +1,17 @@
 pkgname=asahi-lts-touchid
 pkgver=6.18.67
-pkgrel=2
+pkgrel=3
 pkgdesc='Asahi SEP calibration and read-only diagnostic tools'
 arch=(aarch64)
 url=https://github.com/mrbubzie/Asahi-LTS
 license=(custom)
 depends=(python keyutils kmod systemd)
 optdepends=('fprintd-asahi-lts: desktop fingerprint service')
-source=(apple-sep.service apple-sep.path asahi-lts-sleep asahi-lts-fprint.conf asahi-lts-safe.conf extract-mesa-calibration.py apfs-xart-inspect.py XART-SAFETY.md README.md load-driver asahi-sep-probe asahi-sep-probe.service)
-sha256sums=('f2084333c6110ef8ed8f7de30e6caa2e417b6bf9b8d1a5b816f153b80c54e990' '928196ad78733bc68f69d9726a8edf04595e794f0692769f288a54f78a14ede7' 'fff29cf5c036d602506c4eefcd248aab0a4b9cae1ca6bfd5545cc74678aa19e3' '544e2c396dd3cff1867a3b34cf24ffd31eda6923349087ae8818091bed86ac29' '180895ff0d3fe2efc840786eee32bbfcdacb2052985cc85be3356bc85715cf55' '2e1d50b5274223e107e4aa4f73de194f3a49d347be1edc93efd3f81b31b092cc' 'e022d3dfc62c9c1a04d9d765feaa3c0b7edae1b27ca70167921e53d0fc39e0d8' 'a99f07bf16d80b235009750f57ee1bbbc2fe33c47ddf549361c01d174f7386f1' '718f88c0a24ec4889830cd26a432250b3a4b5fa96c5a9303e1f181baa4153fa9' 'f27056b928fd1de1d7ecfa3224f415cbdf9ae9c2a7328d7ca855c3f25509a2ee' 'd5208a7fee9c1b3a7287fe6165aa61db8be397eecd6675dc9cf4366a4db41d2d' 'b7c1295516020c7a61ed93dbd683a818e762fd7f5ccf301248aec977107ccdcc')
+source=(asahi-lts-enroll apple-sep.service apple-sep.path asahi-lts-sleep asahi-lts-fprint.conf asahi-lts-safe.conf extract-mesa-calibration.py apfs-xart-inspect.py XART-SAFETY.md README.md load-driver asahi-sep-probe asahi-sep-probe.service)
+sha256sums=('db1aa16109e75d15e04a3be3d8a67625f948550b15bd6b276dc4a1334c9e15f8' 'f2084333c6110ef8ed8f7de30e6caa2e417b6bf9b8d1a5b816f153b80c54e990' '928196ad78733bc68f69d9726a8edf04595e794f0692769f288a54f78a14ede7' 'fff29cf5c036d602506c4eefcd248aab0a4b9cae1ca6bfd5545cc74678aa19e3' '544e2c396dd3cff1867a3b34cf24ffd31eda6923349087ae8818091bed86ac29' '180895ff0d3fe2efc840786eee32bbfcdacb2052985cc85be3356bc85715cf55' '2e1d50b5274223e107e4aa4f73de194f3a49d347be1edc93efd3f81b31b092cc' 'e022d3dfc62c9c1a04d9d765feaa3c0b7edae1b27ca70167921e53d0fc39e0d8' 'a99f07bf16d80b235009750f57ee1bbbc2fe33c47ddf549361c01d174f7386f1' '718f88c0a24ec4889830cd26a432250b3a4b5fa96c5a9303e1f181baa4153fa9' 'f27056b928fd1de1d7ecfa3224f415cbdf9ae9c2a7328d7ca855c3f25509a2ee' 'd5208a7fee9c1b3a7287fe6165aa61db8be397eecd6675dc9cf4366a4db41d2d' 'b7c1295516020c7a61ed93dbd683a818e762fd7f5ccf301248aec977107ccdcc')
 conflicts=(aurora-touchid)
 package() {
+  install -Dm755 "$srcdir/asahi-lts-enroll" "$pkgdir/usr/bin/asahi-lts-enroll"
   for unit in apple-sep.service apple-sep.path; do
     install -Dm644 "$srcdir/$unit" "$pkgdir/usr/lib/systemd/system/$unit"
   done
