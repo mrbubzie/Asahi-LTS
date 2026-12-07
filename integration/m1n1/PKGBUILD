@@ -1,0 +1,22 @@
+pkgname=m1n1-asahi-lts
+pkgver=1.0
+pkgrel=1
+pkgdesc='Asahi m1n1 stage2 with selective SEP handoff fixes'
+arch=(aarch64)
+url=https://github.com/AsahiLinux/m1n1
+license=(MIT)
+makedepends=(git rust clang lld make gcc python imagemagick)
+provides=(m1n1)
+conflicts=(m1n1 m1n1-aurora)
+source=()
+sha256sums=()
+build() {
+  cd "$srcdir/../upstream"
+  python "$srcdir/../apply.py" "$PWD"
+  make -j2 ARCH= CHAINLOADING=1 BUILTIN_LOGO=bootlogo
+}
+package() {
+  cd "$srcdir/../upstream"
+  install -Dm644 build/m1n1.bin "$pkgdir/usr/lib/asahi-boot/m1n1.bin"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
