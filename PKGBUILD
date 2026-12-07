@@ -3,7 +3,7 @@
 pkgbase=linux-asahi-lts
 pkgname=(linux-asahi-lts linux-asahi-lts-headers)
 pkgver=6.18.67
-pkgrel=3
+pkgrel=4
 pkgdesc='Asahi Linux LTS for Apple Silicon'
 arch=(aarch64)
 url=https://asahilinux.org/
@@ -39,6 +39,38 @@ prepare() {
   cd "$srcdir/$_srcname"
   git apply --check "../asahi-6.18.66.patch"
   git apply "../asahi-6.18.66.patch"
+
+  # Rust module parameters: pass the actual SetOnce field, not the wrapper
+  # address (Rust layout does not guarantee the field is at offset zero).
+  python3 - <<'PYPARAM'
+from pathlib import Path
+p = Path("rust/kernel/module_param.rs")
+s = p.read_text()
+old = "core::ptr::from_ref(self).cast_mut().cast()"
+new = "core::ptr::from_ref(&self.value).cast_mut().cast()"
+assert s.count(old) == 1, "Unexpected module parameter pointer implementation"
+s = s.replace(old, new)
+old = "let new_value = T::try_from_param_arg(arg)?;"
+new = """let new_value = T::try_from_param_arg(arg).map_err(|err| {
+            crate::pr_warn!("Rust module parameter: integer parsing failed\\n");
+            err
+        })?;"""
+assert s.count(old) == 1
+s = s.replace(old, new)
+old = """container
+            .populate(new_value)
+            .then_some(0)
+            .ok_or(kernel::error::code::EEXIST)"""
+new = """if container.populate(new_value) {
+            Ok(0)
+        } else {
+            crate::pr_warn!("Rust module parameter: value already populated\\n");
+            Err(kernel::error::code::EEXIST)
+        }"""
+assert s.count(old) == 1
+s = s.replace(old, new)
+p.write_text(s)
+PYPARAM
 
   # Adapt Sasha Finkelstein's macOS 27 SMC firmware support from Linux 7.1.13.
   # An unreadable BCF0 key does not itself indicate a critically low battery.
