@@ -1,0 +1,20 @@
+pkgname=asahi-lts-scripts
+pkgver=20261206
+pkgrel=1
+pkgdesc='Official Asahi maintenance scripts with LTS device tree selection'
+arch=(any)
+url=https://github.com/AsahiLinux/asahi-scripts
+license=(MIT)
+depends=(bash coreutils gzip util-linux python)
+provides=(asahi-scripts)
+conflicts=(asahi-scripts aurora-scripts)
+source=()
+sha256sums=()
+package() {
+  cd "$srcdir/../upstream"
+  make PREFIX=/usr DESTDIR="$pkgdir" install-arch
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$srcdir/../upstream-commit.txt" "$pkgdir/usr/share/doc/$pkgname/upstream-commit.txt"
+  test -x "$pkgdir/usr/bin/update-m1n1"
+  sh -n "$pkgdir/usr/bin/update-m1n1"
+}
