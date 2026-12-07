@@ -3,6 +3,19 @@ name: Build Asahi 6.18 LTS for Arch ARM
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: Components to build
+        type: choice
+        default: full
+        options:
+          - full
+          - kernel
+          - touchid
+          - m1n1
+      upstream_ref:
+        description: Reviewed official Asahi m1n1 commit or tag (required for m1n1)
+        type: string
+        required: false
       jobs:
         description: Parallel compiler jobs (1 to 8)
         default: '2'
@@ -21,6 +34,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name == 'push' || inputs.mode == 'full' || inputs.mode == 'kernel' }}
     name: Build Asahi LTS kernel and headers
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
@@ -128,6 +142,7 @@ jobs:
           compression-level: 0
 
   touchid-userspace:
+    if: ${{ github.event_name == 'push' || inputs.mode == 'full' || inputs.mode == 'touchid' }}
     name: Build Touch ID userspace packages
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -151,14 +166,11 @@ jobs:
           pacman-key --init
           pacman-key --populate archlinuxarm
           pacman -Syu --noconfirm --needed base-devel sudo git meson ninja python glib2-devel systemd cairo gobject-introspection python-gobject python-cairo libgudev libgusb openssl pixman dbus pam polkit gtk-doc python-packaging python-dbus python-dbusmock pam_wrapper keyutils kmod perl curl
-
           # Install the real pod2man tool without requiring a CPAN client.
           export PATH="$(perl -MConfig -e 'print $Config{installsitebin}'):/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/local/bin:/usr/bin:/bin:$PATH"
-
           if ! command -v pod2man >/dev/null && pacman -Si perl-podlators >/dev/null 2>&1; then
             pacman -S --needed --noconfirm perl-podlators
           fi
-
           if ! command -v pod2man >/dev/null; then
             podtmp=$(mktemp -d)
             (
@@ -178,57 +190,44 @@ jobs:
             )
             rm -rf "$podtmp"
           fi
-
           hash -r
           command -v pod2man || { echo "pod2man missing; PATH=$PATH" >&2; ls -l /usr/bin/site_perl/ >&2; exit 1; }
           printf '=head1 NAME\n\nprobe - build probe\n\n=cut\n' | pod2man > /tmp/pod2man-probe.1
           test -s /tmp/pod2man-probe.1
-
           useradd -m builder
           cp -a /recipe/userspace/packages /build
-
           if ! pacman -Q perl-podlators >/dev/null 2>&1; then
             sed -i 's/ perl-podlators)/)/' /build/fprintd-asahi-lts/PKGBUILD
           fi
-
           chown -R builder:builder /build
           python -m unittest discover -s /recipe/userspace/aurora-sep/tests -v
-
           for pkg in libfprint-asahi-lts fprintd-asahi-lts asahi-lts-touchid; do
             cd /build/$pkg
             export PKGDEST=/build/artifacts
             export PKGEXT=.pkg.tar.zst
             install -d -o builder -g builder "$PKGDEST"
-
             runuser -u builder -- env PATH="$PATH" PKGDEST="$PKGDEST" PKGEXT="$PKGEXT" makepkg --noconfirm --cleanbuild
-
             mapfile -t files < <(find "$PKGDEST" -maxdepth 1 -type f -name "$pkg-[0-9]*.pkg.tar.zst")
-
             if [ "${#files[@]}" -ne 1 ]; then
               echo "Expected one package for $pkg; found ${#files[@]}" >&2
               ls -la "$PKGDEST" >&2
               exit 1
             fi
-
             pacman -U --noconfirm "${files[0]}"
             cp "${files[0]}" /output/
           done
-
           test -x /usr/bin/fprintd-enroll
           test -x /usr/bin/asahi-sep-probe
           test -f /usr/lib/security/pam_fprintd.so
           test -f /usr/lib/systemd/system/fprintd.service.d/50-asahi-sep.conf
-
           cd /output
           sha256sum *.pkg.tar.zst > SHA256SUMS
           BUILD
-
       - name: Verify userspace packages
         working-directory: output
         run: |
           set -euo pipefail
           sha256sum -c SHA256SUMS
-
       - name: Upload userspace packages
         uses: actions/upload-artifact@v4
         with:
@@ -238,7 +237,6 @@ jobs:
             output/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
-
       - name: Upload userspace build log
         if: always()
         uses: actions/upload-artifact@v4
@@ -246,3 +244,39 @@ jobs:
           name: touchid-userspace-build-log
           path: output/build.log
           if-no-files-found: ignore
+
+  m1n1:
+    name: Build vanilla Asahi m1n1 candidate
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'm1n1') }}
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch upstream and apply selective fixes
+        env:
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          test -n "$UPSTREAM_REF" || { echo "Supply a reviewed upstream_ref" >&2; exit 1; }
+          git clone https://github.com/AsahiLinux/m1n1.git upstream
+          git -C upstream checkout --detach "$UPSTREAM_REF"
+          git -C upstream submodule update --init --recursive
+          python3 integration/m1n1/apply.py upstream
+          git -C upstream diff --check
+          git -C upstream diff > sep-handoff.patch
+          git -C upstream rev-parse HEAD > upstream-commit.txt
+      - name: Build native stage2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang lld imagemagick
+          rustup target add aarch64-unknown-none-softfloat
+          make -C upstream -j2 ARCH= CHAINLOADING=1 BUILTIN_LOGO=bootlogo
+          test -s upstream/build/m1n1.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m1n1-asahi-lts-candidate
+          if-no-files-found: error
+          path: |
+            upstream/build/m1n1.bin
+            upstream-commit.txt
+            sep-handoff.patch
