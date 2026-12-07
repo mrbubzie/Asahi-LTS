@@ -33,3 +33,6 @@ Added upstream dpavservep.c EDID bounds, response layout/length/return-code and 
 
 ## Revision 7 compile repair
 Removed only the AFK firmware 14.7 reply hunk: the LTS driver lacks DCP_FIRMWARE_V_14_7 and corresponding firmware support. Retained all other revision 6 changes; UCSI remains review-only. Full compile and hardware validation pending.
+
+## Revision 8 compile repair
+Added the missing PIO DMA teardown helper before its callers, using the existing LTS unbind cleanup semantics (including clearing iommu_dom). Retained all revision 7 fixes. DCP patch application checked against reconstructed downstream source; full compilation and hardware testing pending.

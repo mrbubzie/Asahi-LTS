@@ -34,7 +34,23 @@
  		drm_kms_helper_connector_hotplug_event(&con->base);
  	}
  }
-@@ -1188,6 +1191,7 @@
+@@ -1091,6 +1094,15 @@
+ 	return ret;
+ }
+ 
++static void destroy_piodma_device(struct apple_dcp *dcp)
++{
++	if (dcp->piodma) {
++		dcp->iommu_dom = NULL;
++		of_platform_device_destroy(&dcp->piodma->dev, NULL);
++		dcp->piodma = NULL;
++	}
++}
++
+ /*
+  * We need to shutdown DCP before tearing down the display subsystem. Otherwise
+  * the DCP will crash and briefly flash a green screen of death.
+@@ -1188,6 +1200,7 @@
  
  	dcp->phy = devm_phy_optional_get(dev, "dp-phy");
  	if (IS_ERR(dcp->phy)) {
@@ -42,7 +58,7 @@
  		dev_err(dev, "Failed to get dp-phy: %ld\n", PTR_ERR(dcp->phy));
  		return PTR_ERR(dcp->phy);
  	}
-@@ -1199,8 +1203,10 @@
+@@ -1199,8 +1212,10 @@
  		 * template ADT. TODO: check device ADT
  		 */
  		dcp->hdmi_hpd = devm_gpiod_get_optional(dev, "hdmi-hpd", GPIOD_IN);
@@ -54,7 +70,7 @@
  		if (dcp->hdmi_hpd) {
  			int irq = gpiod_to_irq(dcp->hdmi_hpd);
  			if (irq < 0) {
-@@ -1227,12 +1233,16 @@
+@@ -1227,12 +1242,16 @@
  		 *       on battery powered Macbooks.
  		 */
  		dcp->hdmi_pwren = devm_gpiod_get_optional(dev, "hdmi-pwren", GPIOD_OUT_HIGH);
