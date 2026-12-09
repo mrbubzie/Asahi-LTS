@@ -1,4 +1,5 @@
 name: Build Asahi LTS for Ubuntu 26.04 ARM64
+
 on:
   workflow_dispatch:
     inputs:
@@ -16,16 +17,20 @@ on:
       - touchid-integrate.py
       - 'userspace/**'
       - 'integration/**'
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
+
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
       - name: Build in native Ubuntu 26.04 container
         env:
           JOBS: ${{ inputs.jobs || '2' }}
@@ -33,21 +38,65 @@ jobs:
           set -euo pipefail
           [[ "$JOBS" =~ ^[1-8]$ ]]
           mkdir -p ubuntu-output
+
           docker run --rm -i --platform linux/arm64 \
             -e JOBS -e DEBIAN_FRONTEND=noninteractive \
             -v "$GITHUB_WORKSPACE:/recipe:ro" \
             -v "$GITHUB_WORKSPACE/ubuntu-output:/output" \
             ubuntu:26.04 bash -se <<'BUILD'
+
           apt-get update
           apt-get install -y sudo ca-certificates
+
           useradd -m -s /bin/bash builder
-          echo 'builder ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/builder
+
+          echo 'builder ALL=(ALL) NOPASSWD:ALL' \
+            > /etc/sudoers.d/builder
+
           chmod 0440 /etc/sudoers.d/builder
+
           cp -a /recipe /home/builder/source
-          chown -R builder:builder /home/builder/source /output
-          sudo -H -u builder bash -c 'cd ~/source; bash ubuntu/install-build-deps.sh; OUT=/output JOBS="$1" bash ubuntu/build.sh' _ "$JOBS"
+
+          chown -R builder:builder \
+            /home/builder/source /output
+
+          sudo -H -u builder bash -c \
+            'cd ~/source; bash ubuntu/install-build-deps.sh; OUT=/output JOBS="$1" bash ubuntu/build.sh' \
+            _ "$JOBS"
+
+          bash /recipe/ubuntu/collect-offline.sh /output
+
+          cd /output
+          dpkg-scanpackages --multiversion . /dev/null > Packages
+          gzip -k Packages
+
           cp /recipe/ubuntu/install-offline.sh /output/
+
           BUILD
+
+      - name: Verify offline dependency resolution
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/ubuntu-output:/bundle:ro" \
+            ubuntu:26.04 bash -ec '
+              cd /bundle
+
+              sha256sum -c SHA256SUMS
+
+              echo "deb [trusted=yes] file:/bundle ./" \
+                > /tmp/offline.list
+
+              opts=(
+                -o Dir::Etc::sourcelist=/tmp/offline.list
+                -o Dir::Etc::sourceparts=-
+              )
+
+              apt-get "${opts[@]}" update
+
+              apt-get "${opts[@]}" -s \
+                --no-install-recommends install ./*.deb
+            '
+
       - uses: actions/upload-artifact@v4
         with:
           name: asahi-lts-ubuntu-26.04-arm64
