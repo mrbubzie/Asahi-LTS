@@ -18,6 +18,12 @@ sudo apt-get install -y \
     python3-dbus python3-dbusmock \
     libpam0g-dev libpam-wrapper \
     libpolkit-gobject-1-dev libsystemd-dev \
-    gtk-doc-tools imagemagick file udev libudev-dev
+    gtk-doc-tools imagemagick file udev libudev-dev systemd-dev
+
+# Fail before the kernel build if Meson metadata is missing.
+for module in udev libudev libsystemd; do
+    pkg-config --exists "$module" || { echo "Missing pkg-config module: $module" >&2; exit 1; }
+    pkg-config --modversion "$module"
+done
 
 rustup toolchain install 1.93.1 --component rust-src
