@@ -20,10 +20,17 @@ sudo apt-get install -y \
     libpolkit-gobject-1-dev libsystemd-dev \
     gtk-doc-tools imagemagick file udev libudev-dev systemd-dev
 
+if [[ ${COMPONENT:-all} == all || ${COMPONENT:-all} == touchid ]]; then
+sudo apt-get install -y python3-pypamtest
 # Fail before the kernel build if Meson metadata is missing.
 for module in udev libudev libsystemd; do
     pkg-config --exists "$module" || { echo "Missing pkg-config module: $module" >&2; exit 1; }
     pkg-config --modversion "$module"
 done
+
+# Verify the actual interpreter used by the fprintd PAM test.
+/usr/bin/python3 -c "import pypamtest"
+
+fi
 
 rustup toolchain install 1.93.1 --component rust-src
