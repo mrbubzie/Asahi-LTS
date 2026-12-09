@@ -66,7 +66,15 @@ if [[ -n ${ASAHI_SCRIPTS_REF:-} ]]; then git -C scripts checkout --detach "$ASAH
 pkgdir=$W/scriptpkg
 # Install upstream utilities, but exclude Arch package-manager hooks.
 python3 "$R/ubuntu/patch-scripts.py" scripts/update-m1n1
-make -C scripts PREFIX=/usr DESTDIR="$pkgdir" install-arch
+# Upstream install-arch uses Bash brace expansion; Ubuntu /bin/sh is Dash.
+make -C scripts SHELL=/bin/bash PREFIX=/usr DESTDIR="$pkgdir" install-arch
+# Ubuntu uses initramfs-tools; do not ship Arch hooks or auto-run first-boot.
+rm -rf "$pkgdir/usr/lib/initcpio"
+rm -f "$pkgdir/usr/bin/first-boot" "$pkgdir/usr/lib/systemd/system/first-boot.service" \
+    "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/first-boot.service" \
+    "$pkgdir/usr/lib/systemd/system/sysinit.target.wants/first-boot.service"
+# Keep Ubuntu's own update-grub implementation.
+rm -f "$pkgdir/usr/bin/update-grub" "$pkgdir/usr/sbin/update-grub"
 rm -rf "$pkgdir/usr/share/libalpm" "$pkgdir/etc/pacman.d"
 # Never install a boot-update hook or overwrite an existing ESP automatically.
 find "$pkgdir" -type f -path '*/kernel/*' -delete

@@ -11,3 +11,6 @@ Independent kernel, Touch ID and boot package jobs; failed jobs can be rerun ind
 
 ### v6
 Add Debian shlibs metadata to the patched libfprint package and verify it after build-only installation, so fprintd dependency generation can resolve its SONAME. No kernel or workflow changes.
+
+### v7
+Run upstream install-arch with SHELL=/bin/bash to support brace expansion on Ubuntu. Remove Arch initcpio hooks, first-boot service and enablement links, and upstream update-grub wrapper from staging to avoid automatic boot changes and retain Ubuntu GRUB tooling. No workflow or kernel changes.
