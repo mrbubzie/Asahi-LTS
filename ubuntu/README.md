@@ -8,3 +8,6 @@ Install python3-pypamtest and verify its import before kernel compilation. Keep 
 
 ### v5
 Independent kernel, Touch ID and boot package jobs; failed jobs can be rerun independently. Final job installs packages in a network-disabled Ubuntu container. DTB selection defaults to the running kernel or explicit ASAHI_KERNEL_RELEASE. Optional scripts_ref pins upstream scripts; blank remains unpinned. Touch ID path unit is enabled on package configuration but not started automatically. No PAM policy is enabled automatically. Firmware importer already regenerates initramfs. Remaining limitations: upstream install-arch target, hardware boot and SEP validation, PAM integration, package upgrade/removal tests, ABI compatibility and firmware archive variants. No actual ARM64 build performed locally.
+
+### v6
+Add Debian shlibs metadata to the patched libfprint package and verify it after build-only installation, so fprintd dependency generation can resolve its SONAME. No kernel or workflow changes.

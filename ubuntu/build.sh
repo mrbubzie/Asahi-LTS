@@ -47,9 +47,13 @@ meson setup build "$kind" --prefix=/usr --libdir=lib/aarch64-linux-gnu "${opts[@
 mkdir -p debian; printf 'Source: local-asahi\nSection: misc\nPriority: optional\nMaintainer: Local <local@localhost>\n\nPackage: %s\nArchitecture: any\nDescription: local\n' "$pkgname" > debian/control
 args=(); while IFS= read -r -d '' f; do if file -b "$f" | grep -q 'ELF.*dynamically linked'; then args+=(-e"$f"); fi; done < <(find "$pkgdir" -type f -print0)
 deps=$(dpkg-shlibdeps -O "${args[@]}" | sed -n 's/^shlibs:Depends=//p'); if [[ $kind == libfprint ]]; then extra=$'Conflicts: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nReplaces: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nProvides: libfprint-2-2 (= 1.94.100), libfprint-2-dev (= 1.94.100), gir1.2-fprint-2.0 (= 1.94.100)'; else extra=$'Conflicts: fprintd, libpam-fprintd\nReplaces: fprintd, libpam-fprintd\nProvides: fprintd (= 1.94.5), libpam-fprintd (= 1.94.5)'; deps="${deps:+$deps, }libfprint-asahi-lts, dbus, polkitd"; fi
+if [[ $kind == libfprint ]]; then
+    mkdir -p "$pkgdir/DEBIAN"
+    printf 'libfprint-2 2 libfprint-asahi-lts (>= %s)\n' "$pkgver-$pkgrel" > "$pkgdir/DEBIAN/shlibs"
+fi
 pack "$pkgname" "$pkgver-$pkgrel" "$deps" "$extra"
 # Build-only installation so fprintd links to the patched library.
-if [[ $kind == libfprint ]]; then sudo dpkg -i "$OUT/${pkgname}_${pkgver}-${pkgrel}_arm64.deb"; fi
+if [[ $kind == libfprint ]]; then sudo dpkg -i "$OUT/${pkgname}_${pkgver}-${pkgrel}_arm64.deb"; sudo ldconfig; test -s /var/lib/dpkg/info/libfprint-asahi-lts.shlibs; fi
 ); done
 fi
 if [[ $component == all || $component == boot ]]; then
