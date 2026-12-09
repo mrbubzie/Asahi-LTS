@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+# Explicit archive from this machine's paired ESP; never scan or write other ESPs.
+[[ $EUID == 0 && $# == 1 ]] || { echo 'Usage: sudo asahi-firmware-import /path/to/vendorfw.cpio' >&2; exit 1; }
+archive=$(realpath "$1"); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+# Only accept regular files and directories, with safe relative paths.
+python3 - "$archive" "$t" <<'PY'
+import sys, pathlib, stat
+p=pathlib.Path(sys.argv[2])
+with open(sys.argv[1],'rb') as f:
+ while True:
+  h=f.read(110)
+  if len(h)!=110 or h[:6] not in (b'070701',b'070702'): raise ValueError('Invalid newc archive')
+  mode=int(h[14:22],16); size=int(h[54:62],16); n=int(h[94:102],16)
+  if not 1<=n<=4096: raise ValueError('Invalid name')
+  name=f.read(n).rstrip(b'\0').decode(); f.read(-(110+n)%4)
+  if name=='TRAILER!!!': break
+  path=pathlib.PurePosixPath(name)
+  if path.is_absolute() or '..' in path.parts: raise ValueError('Unsafe path')
+  dest=p/path
+  if stat.S_ISDIR(mode): dest.mkdir(parents=True,exist_ok=True)
+  elif stat.S_ISREG(mode):
+   dest.parent.mkdir(parents=True,exist_ok=True)
+   with dest.open('wb') as out:
+    left=size
+    while left:
+     b=f.read(min(left,1048576))
+     if not b: raise ValueError('Truncated archive')
+     out.write(b); left-=len(b)
+   f.read(-size%4); continue
+  else: raise ValueError('Unsupported archive entry')
+  f.seek(size+(-size%4),1)
+PY
+src=$t
+for d in vendorfw vendor lib/firmware/vendor lib/firmware; do [[ ! -d $t/$d/brcm ]] || { src=$t/$d; break; }; done
+[[ -d $src/brcm ]] || { echo 'No Broadcom firmware directory found' >&2; exit 1; }
+install -d /lib/firmware/vendor
+cp -a "$src/." /lib/firmware/vendor/
+update-initramfs -u -k all
