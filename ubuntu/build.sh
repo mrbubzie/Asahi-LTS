@@ -32,7 +32,7 @@ meson setup build "$kind" --prefix=/usr --libdir=lib/aarch64-linux-gnu "${opts[@
 # Derive shared-library dependencies against the Ubuntu builder, excluding the custom libfprint itself.
 mkdir -p debian; printf 'Source: local-asahi\nSection: misc\nPriority: optional\nMaintainer: Local <local@localhost>\n\nPackage: %s\nArchitecture: any\nDescription: local\n' "$pkgname" > debian/control
 args=(); while IFS= read -r -d '' f; do if file -b "$f" | grep -q 'ELF.*dynamically linked'; then args+=(-e"$f"); fi; done < <(find "$pkgdir" -type f -print0)
-deps=$(dpkg-shlibdeps -O "${args[@]}" | sed -n 's/^shlibs:Depends=//p'); if [[ $kind == libfprint ]]; then extra=$'Conflicts: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nReplaces: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nProvides: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0'; else extra=$'Conflicts: fprintd, libpam-fprintd\nReplaces: fprintd, libpam-fprintd\nProvides: fprintd, libpam-fprintd'; deps="$deps, libfprint-asahi-lts"; fi
+deps=$(dpkg-shlibdeps -O "${args[@]}" | sed -n 's/^shlibs:Depends=//p'); if [[ $kind == libfprint ]]; then extra=$'Conflicts: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nReplaces: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0\nProvides: libfprint-2-2, libfprint-2-dev, gir1.2-fprint-2.0'; else extra=$'Conflicts: fprintd, libpam-fprintd\nReplaces: fprintd, libpam-fprintd\nProvides: fprintd, libpam-fprintd'; deps="${deps:+$deps, }libfprint-asahi-lts, dbus, polkitd"; fi
 pack "$pkgname" "$pkgver-$pkgrel" "$deps" "$extra"
 # Build-only installation so fprintd links to the patched library.
 if [[ $kind == libfprint ]]; then sudo dpkg -i "$OUT/${pkgname}_${pkgver}-${pkgrel}_arm64.deb"; fi
@@ -41,6 +41,24 @@ if [[ $kind == libfprint ]]; then sudo dpkg -i "$OUT/${pkgname}_${pkgver}-${pkgr
 cd "$W"; git clone --branch v2.0.1 --depth 1 https://github.com/AsahiLinux/m1n1.git m1n1; test "$(git -C m1n1 rev-parse HEAD)" = 5e3a756398bfe50189a1018ff2b876d61d395c08; git -C m1n1 submodule update --init --recursive; python3 "$R/integration/m1n1/apply.py" m1n1; rustup target add aarch64-unknown-none-softfloat; make -C m1n1 ARCH= CHAINLOADING=1 RELEASE=1 BUILTIN_LOGO=bootlogo; pkgdir=$W/m1pkg; install -Dm644 m1n1/build/m1n1.bin "$pkgdir/usr/lib/asahi-boot/m1n1.bin"; install -Dm644 m1n1/LICENSE "$pkgdir/usr/share/doc/m1n1-asahi-lts/LICENSE"; pack m1n1-asahi-lts 2.0.1-2 ''
 )
 (
-cd "$W"; git clone https://github.com/AsahiLinux/asahi-scripts.git scripts; pkgdir=$W/scriptpkg; mkdir -p "$pkgdir/usr/share/asahi-lts-scripts"; git -C scripts rev-parse HEAD > "$pkgdir/usr/share/asahi-lts-scripts/upstream-commit"; rm -rf scripts/.git; cp -a scripts/. "$pkgdir/usr/share/asahi-lts-scripts/"; pack asahi-lts-scripts 20261206-1 'bash, coreutils, gzip, util-linux, python3'
+cd "$W"; git clone https://github.com/AsahiLinux/asahi-scripts.git scripts
+pkgdir=$W/scriptpkg
+# Install upstream utilities, but exclude Arch package-manager hooks.
+python3 "$R/ubuntu/patch-scripts.py" scripts/update-m1n1
+make -C scripts PREFIX=/usr DESTDIR="$pkgdir" install-arch
+rm -rf "$pkgdir/usr/share/libalpm" "$pkgdir/etc/pacman.d"
+# Never install a boot-update hook or overwrite an existing ESP automatically.
+find "$pkgdir" -type f -path '*/kernel/*' -delete
+install -Dm644 scripts/LICENSE "$pkgdir/usr/share/doc/asahi-lts-scripts/LICENSE"
+git -C scripts rev-parse HEAD > "$pkgdir/usr/share/doc/asahi-lts-scripts/upstream-commit"
+test -x "$pkgdir/usr/bin/update-m1n1"
+pack asahi-lts-scripts 20261206-2 'bash, coreutils, gzip, util-linux, python3, device-tree-compiler' $'Conflicts: asahi-scripts\nReplaces: asahi-scripts'
+)
+(
+pkgdir=$W/firmwarepkg
+install -Dm755 "$R/ubuntu/firmware/asahi-firmware-import" "$pkgdir/usr/sbin/asahi-firmware-import"
+install -Dm644 "$R/ubuntu/firmware/asahi-vendor-firmware.conf" "$pkgdir/usr/lib/modprobe.d/asahi-vendor-firmware.conf"
+install -Dm755 "$R/ubuntu/firmware/asahi-vendor-firmware" "$pkgdir/usr/share/initramfs-tools/hooks/asahi-vendor-firmware"
+pack asahi-lts-firmware 1.0-1 'python3, initramfs-tools, kmod'
 )
 (cd "$OUT"; sha256sum *.deb > SHA256SUMS)

@@ -18,6 +18,6 @@ sudo apt-get install -y \
     python3-dbus python3-dbusmock \
     libpam0g-dev libpam-wrapper \
     libpolkit-gobject-1-dev libsystemd-dev \
-    gtk-doc-tools imagemagick file
+    gtk-doc-tools imagemagick file udev libudev-dev
 
 rustup toolchain install 1.93.1 --component rust-src
