@@ -22,9 +22,16 @@ cd "$W/$_srcname"; scripts/config --file build/base/.config --set-str LOCALVERSI
 # Kernel and headers via upstream Debian packaging (same prepared tree/config).
 make O=build/base KDEB_PKGVERSION="$pkgver-$pkgrel" bindeb-pkg
 find "$W" -name '*.deb' -type f ! -name '*dbg*' -exec cp -t "$OUT" {} +
-# Apple DTBs in a stable, versioned directory for manual boot integration.
-pkgdir=$W/dtbs; install -Dm644 -t "$pkgdir/usr/lib/linux-image-$rel/apple" build/base/arch/arm64/boot/dts/apple/*.dtb
+# Upstream bindeb-pkg already owns the Apple DTBs. Verify the required files.
+image="$OUT/linux-image-${rel}_${pkgver}-${pkgrel}_arm64.deb"
+mkdir -p "$W/image-check"
+dpkg-deb -x "$image" "$W/image-check"
+test -s "$W/image-check/usr/lib/linux-image-$rel/apple/t8112-j413.dtb"
+# Keep the DTB package name as a dependency-only compatibility package.
+pkgdir=$W/dtbs
 pack asahi-lts-dtbs "$pkgver-$pkgrel" "linux-image-$rel (= $pkgver-$pkgrel)"
+# Do not replace Ubuntu's userspace UAPI headers with the kernel build's copy.
+rm -f "$OUT/linux-libc-dev_${pkgver}-${pkgrel}_arm64.deb"
 )
 fi
 if [[ $component == all || $component == touchid ]]; then
