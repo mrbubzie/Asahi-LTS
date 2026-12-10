@@ -10,16 +10,6 @@ on:
       scripts_ref:
         description: Optional pinned Asahi scripts commit
         type: string
-  push:
-    paths:
-      - '.github/workflows/build-ubuntu.yml'
-      - 'ubuntu/**'
-      - PKGBUILD
-      - config
-      - 'asahi-*.patch'
-      - touchid-integrate.py
-      - 'userspace/**'
-      - 'integration/**'
 
 permissions:
   contents: read
