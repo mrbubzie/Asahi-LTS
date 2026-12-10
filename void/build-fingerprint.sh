@@ -16,7 +16,11 @@ for kind in libfprint fprintd; do (
     deps='glib2 libgudev libgusb openssl pixman libusb eudev'
   else
     opts=(-Dsystemd=false -Dgtk_doc=false -Dman=false)
-    deps='libfprint-asahi-lts dbus glib2 pam polkit'
+    deps='libfprint-asahi-lts dbus glib2 pam polkit elogind'
+    sed -i "s/dependency('libsystemd'/dependency('libelogind'/g" fprintd/meson.build
+    # Use elogind's compatible headers where upstream uses systemd headers.
+    export CFLAGS="${CFLAGS:-} $(pkg-config --cflags libelogind)"
+    pkg-config --exists libelogind
   fi
   meson setup build "$kind" --prefix=/usr --libdir=lib "${opts[@]}"
   meson compile -C build

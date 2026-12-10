@@ -5,7 +5,8 @@ xbps-install -Suy xbps
 xbps-install -Suy
 xbps-install -y base-devel git curl xz bc cpio dtc kmod elfutils-devel clang llvm lld pahole perl python3 openssl-devel flex bison rsync zstd ImageMagick file
 if [[ ${COMPONENT:-kernel} == touchid ]]; then
-  xbps-install -y meson ninja glib-devel libgudev-devel libgusb-devel libusb-devel pixman-devel cairo-devel gobject-introspection eudev-libudev-devel pam-devel polkit-devel dbus-devel
+  xbps-install -y meson ninja glib-devel libgudev-devel libgusb-devel libusb-devel pixman-devel cairo-devel gobject-introspection eudev-libudev-devel pam-devel polkit-devel dbus-devel elogind-devel
+  pkg-config --exists libelogind
 else
   export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
   export PATH="$CARGO_HOME/bin:$PATH"
