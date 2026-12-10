@@ -15,7 +15,7 @@ for kind in libfprint fprintd; do (
     opts=(-Ddrivers=default -Dintrospection=true -Dgtk-examples=false -Ddoc=false -Dinstalled-tests=false)
     deps='glib2 libgudev libgusb openssl pixman libusb eudev'
   else
-    opts=(-Dsystemd=false -Dgtk_doc=false -Dman=false -Dtests=false)
+    opts=(-Dsystemd=false -Dgtk_doc=false -Dman=false)
     deps='libfprint-asahi-lts dbus glib2 pam polkit'
   fi
   meson setup build "$kind" --prefix=/usr --libdir=lib "${opts[@]}"
