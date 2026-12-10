@@ -1,26 +1,56 @@
+
 name: Build Asahi LTS for Void Linux ARM64
+
 on:
   workflow_dispatch:
     inputs:
       jobs:
         description: Parallel compiler jobs (1-8)
-        default: '4'
+        default: '8'
         type: string
       scripts_ref:
         description: Optional Asahi scripts commit
         type: string
+        required: false
+
 permissions:
   contents: read
+
 jobs:
   build:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 350
+
     strategy:
       fail-fast: false
       matrix:
         component: [kernel, boot, touchid]
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Void build scripts
+        run: |
+          set -euo pipefail
+          echo "Repository location:"
+          pwd
+          ls -la
+
+          if [ ! -f void/ci-build.sh ]; then
+            echo "::error::Missing void/ci-build.sh"
+            exit 1
+          fi
+
+          if [ ! -f void/build.sh ]; then
+            echo "::error::Missing void/build.sh"
+            exit 1
+          fi
+
+          ls -la void/
+          bash -n void/ci-build.sh
+          bash -n void/build.sh
+
       - name: Build native XBPS packages
         env:
           JOBS: ${{ inputs.jobs }}
@@ -28,32 +58,86 @@ jobs:
           ASAHI_SCRIPTS_REF: ${{ inputs.scripts_ref }}
         run: |
           set -euo pipefail
+
           [[ "$JOBS" =~ ^[1-8]$ ]]
           mkdir -p output
-          docker run --rm --platform linux/arm64 -e JOBS -e COMPONENT -e ASAHI_SCRIPTS_REF -e OUT=/output -v "$PWD:/recipe:ro" -v "$PWD/output:/output" ghcr.io/void-linux/void-glibc-full:latest /bin/sh -ec 'xbps-install -Suy xbps; xbps-install -Sy bash; exec /bin/bash /recipe/void/ci-build.sh' 2>&1 | tee build.log
-      - uses: actions/upload-artifact@v4
+
+          docker run --rm \
+            --platform linux/arm64 \
+            -e JOBS \
+            -e COMPONENT \
+            -e ASAHI_SCRIPTS_REF \
+            -e OUT=/output \
+            -v "$GITHUB_WORKSPACE:/recipe:ro" \
+            -v "$GITHUB_WORKSPACE/output:/output" \
+            ghcr.io/void-linux/void-glibc-full:latest \
+            /bin/sh -ec '
+              export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+              xbps-install -Suy xbps
+              xbps-install -Sy bash
+
+              echo "Checking mounted repository:"
+              ls -la /recipe/void/
+
+              test -f /recipe/void/ci-build.sh
+              test -f /recipe/void/build.sh
+
+              exec /bin/bash /recipe/void/ci-build.sh
+            ' 2>&1 | tee build.log
+
+      - name: Upload build logs
+        uses: actions/upload-artifact@v4
         if: always()
         with:
           name: void-log-${{ matrix.component }}
           path: build.log
-      - uses: actions/upload-artifact@v4
+          if-no-files-found: warn
+
+      - name: Upload XBPS packages
+        uses: actions/upload-artifact@v4
         with:
           name: void-xbps-${{ matrix.component }}
           path: output/*.xbps
           if-no-files-found: error
+
   bundle:
+    name: Bundle Void Linux ARM64 packages
     needs: build
     runs-on: ubuntu-24.04-arm
+
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Download compiled packages
+        uses: actions/download-artifact@v4
         with:
           pattern: void-xbps-*
           merge-multiple: true
           path: output
-      - name: Index local repository
+
+      - name: Index local XBPS repository
         run: |
-          docker run --rm --platform linux/arm64 -v "$PWD/output:/output" ghcr.io/void-linux/void-glibc-full:latest /bin/sh -ec 'cd /output; xbps-rindex -a *.xbps; sha256sum *.xbps *-repodata > SHA256SUMS'
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+
+          docker run --rm \
+            --platform linux/arm64 \
+            -v "$GITHUB_WORKSPACE/output:/output" \
+            ghcr.io/void-linux/void-glibc-full:latest \
+            /bin/sh -ec '
+              xbps-install -Suy xbps
+              xbps-install -Sy coreutils
+
+              cd /output
+
+              xbps-rindex -a *.xbps
+              sha256sum *.xbps *-repodata > SHA256SUMS
+
+              ls -lh
+            '
+
+      - name: Upload complete Void ARM64 repository
+        uses: actions/upload-artifact@v4
         with:
           name: asahi-lts-void-aarch64
           path: output/
+          if-no-files-found: error
+          retention-days: 30
