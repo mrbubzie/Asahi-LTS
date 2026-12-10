@@ -1,0 +1,96 @@
+name: Build Asahi LTS for Debian 13 (Trixie) ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Parallel compiler jobs (1-8)
+        default: '8'
+        type: string
+      scripts_ref:
+        description: Optional pinned Asahi scripts commit
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [kernel, touchid, boot]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build component
+        env:
+          JOBS: ${{ inputs.jobs || '8' }}
+          COMPONENT: ${{ matrix.component }}
+          ASAHI_SCRIPTS_REF: ${{ inputs.scripts_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$JOBS" =~ ^[1-8]$ ]]
+          mkdir -p output
+
+          docker run --rm --platform linux/arm64 \
+            -e JOBS -e COMPONENT -e ASAHI_SCRIPTS_REF \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -v "$PWD:/recipe:ro" \
+            -v "$PWD/output:/output" \
+            debian:trixie \
+            bash /recipe/debian/ci-build.sh \
+            2>&1 | tee build.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debian-log-${{ matrix.component }}
+          path: build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-deb-${{ matrix.component }}
+          path: output/*.deb
+          if-no-files-found: error
+
+  bundle:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: debian-deb-*
+          merge-multiple: true
+          path: output
+
+      - name: Collect dependencies
+        run: |
+          docker run --rm \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -v "$PWD:/recipe:ro" \
+            -v "$PWD/output:/output" \
+            debian:trixie \
+            bash /recipe/debian/ci-bundle.sh
+
+      - name: Install offline in clean container
+        run: |
+          docker run --rm --network none \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -v "$PWD:/recipe:ro" \
+            -v "$PWD/output:/bundle:ro" \
+            debian:trixie \
+            bash /recipe/debian/ci-verify.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asahi-lts-debian-13-arm64
+          path: output/
+          if-no-files-found: error
