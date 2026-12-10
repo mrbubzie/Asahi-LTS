@@ -1,0 +1,81 @@
+name: Build Asahi LTS for Void Linux ARM64
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: Parallel compiler jobs (1-8)
+        default: '4'
+        type: string
+      scripts_ref:
+        description: Optional Asahi scripts commit
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [kernel, boot, touchid]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build native XBPS packages
+        env:
+          JOBS: ${{ inputs.jobs }}
+          COMPONENT: ${{ matrix.component }}
+          ASAHI_SCRIPTS_REF: ${{ inputs.scripts_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$JOBS" =~ ^[1-8]$ ]]
+          mkdir -p output
+          docker run --rm --platform linux/arm64 \
+            -e JOBS \
+            -e COMPONENT \
+            -e ASAHI_SCRIPTS_REF \
+            -e OUT=/output \
+            -v "$PWD:/recipe:ro" \
+            -v "$PWD/output:/output" \
+            ghcr.io/void-linux/void-glibc-full:latest \
+            bash /recipe/void/ci-build.sh 2>&1 | tee build.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: void-log-${{ matrix.component }}
+          path: build.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: void-xbps-${{ matrix.component }}
+          path: output/*.xbps
+          if-no-files-found: error
+
+  bundle:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: void-xbps-*
+          merge-multiple: true
+          path: output
+
+      - name: Index local repository
+        run: |
+          docker run --rm --platform linux/arm64 \
+            -v "$PWD/output:/output" \
+            ghcr.io/void-linux/void-glibc-full:latest \
+            bash -ec 'cd /output; xbps-rindex -a *.xbps; sha256sum *.xbps *-repodata > SHA256SUMS'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asahi-lts-void-aarch64
+          path: output/
