@@ -51,5 +51,7 @@ touchid)
 cd "$R/userspace/packages/asahi-lts-touchid"; source PKGBUILD; srcdir=$PWD; pkgdir=$W/touch; package; rm -rf "$pkgdir/usr/lib/systemd"; cd "$W"
 install -Dm755 "$R/void/apple-sep-run" "$pkgdir/etc/sv/apple-sep/run"
 pack asahi-lts-touchid "${pkgver}_${pkgrel}" 'python3 keyutils kmod'
+cd "$W"
+bash "$R/void/build-fingerprint.sh" "$R" "$W" "$OUT"
 ;;
 *) exit 2;; esac
