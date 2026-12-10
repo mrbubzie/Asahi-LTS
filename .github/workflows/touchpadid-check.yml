@@ -6,11 +6,6 @@ name: Touch ID quick compile check
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/touchid-check.yml'
-      - 'asahi-touchid-*.patch'
-      - touchid-integrate.py
 
 permissions:
   contents: read
@@ -47,6 +42,7 @@ jobs:
           set -uo pipefail
 
           sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+
           printf '%s\n' 'Server = https://mi.us.mirror.archlinuxarm.org/$arch/$repo' \
             > /etc/pacman.d/mirrorlist
 
