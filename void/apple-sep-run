@@ -1,0 +1,4 @@
+#!/bin/sh
+while [ ! -e /dev/disk/by-partlabel/iBootSystemContainer ]; do sleep 5; done
+modprobe apple_sep || exit 1
+exec sleep infinity
