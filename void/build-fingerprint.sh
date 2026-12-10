@@ -23,6 +23,14 @@ for kind in libfprint fprintd; do (
   pkgdir="$W/$kind-pkg"
   meson install -C build --destdir "$pkgdir"
   rm -rf "$pkgdir/usr/lib/systemd" "$pkgdir/lib/systemd"
+  # Normalize staged lib64 files to Void's canonical lib directory.
+  for prefix in "$pkgdir/usr" "$pkgdir"; do
+    if [[ -d "$prefix/lib64" && ! -L "$prefix/lib64" ]]; then
+      mkdir -p "$prefix/lib"
+      cp -a "$prefix/lib64/." "$prefix/lib/"
+      rm -rf "$prefix/lib64"
+    fi
+  done
   if [[ $kind == fprintd ]]; then
     # D-Bus activation is used instead of systemd activation.
     find "$pkgdir" -name net.reactivated.Fprint.service -exec sed -i '/^SystemdService=/d' {} +
@@ -31,7 +39,8 @@ for kind in libfprint fprintd; do (
   mv "$pkgname-${pkgver}_${pkgrel}.aarch64.xbps" "$OUT/"
   if [[ $kind == libfprint ]]; then
     # Install staged library and headers into disposable build container.
-    cp -a "$pkgdir/." /
+    cp -a "$pkgdir/usr/lib/." /usr/lib/
+    cp -a "$pkgdir/usr/include/." /usr/include/
     ldconfig
   fi
 ); done
