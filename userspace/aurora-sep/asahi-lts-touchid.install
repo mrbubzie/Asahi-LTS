@@ -1,0 +1,9 @@
+post_install() {
+  # Enable for next boot only; never load SEP inside the package transaction.
+  systemctl --root=/ enable apple-sep.path || echo 'Run sudo systemctl enable apple-sep.path manually.'
+  echo 'For first-time Touch ID: sudo asahi-lts-touchid-setup'
+}
+post_upgrade() {
+  echo 'Touch ID calibration is now prepared automatically at SEP service startup.'
+  echo 'Existing local configuration and service enablement are preserved.'
+}

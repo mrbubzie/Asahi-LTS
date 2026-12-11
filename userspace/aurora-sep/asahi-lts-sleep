@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ "$1" = pre ]; then
+    timeout 5 systemctl stop fprintd.service || true
+fi
+exit 0

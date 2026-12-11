@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo 'Run sudo asahi-lts-touchid-setup'; exit 1; }
+conf=/etc/modprobe.d/asahi-lts-safe.conf
+/usr/bin/asahi-lts-prepare-touchid
+python3 /usr/lib/asahi-lts-touchid/apfs-xart-inspect.py /dev/disk/by-partlabel/iBootSystemContainer
+if [[ -e "$conf" || -L "$conf" ]]; then
+  echo "Existing local configuration preserved: $conf. Review it manually; no changes made."
+  systemctl enable apple-sep.path
+  exit 0
+fi
+if [[ -e /var/lib/aurora-sep-keybag.bin || -e /var/lib/aurora-sep-refkey.bin ]]; then
+  echo 'Existing identity state detected; refusing fresh provisioning. Review manually.' >&2
+  exit 1
+fi
+cat <<'WARNING'
+Touch ID requires experimental writes to shared Apple xART storage.
+Read /usr/share/doc/asahi-lts-touchid/XART-SAFETY.md first.
+Keep password login and an external iBoot backup; macOS coexistence is not guaranteed.
+WARNING
+read -r -p 'Type ENABLE to authorize fresh provisioning: ' answer
+[[ $answer == ENABLE ]] || { echo 'No write opt-in configured.'; exit 1; }
+install -d -m 0755 /etc/modprobe.d
+(umask 022; set -o noclobber; printf '%s\n' 'options apple_sep xart_writes=1 provision_keybag=1' > "$conf")
+systemctl enable apple-sep.path
+echo 'Reboot, then run asahi-lts-enroll as your desktop user.'
+echo 'After successful enrollment, run sudo asahi-lts-touchid-finish.'

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+# Use the actual sensor firmware property, not the SEP profile name.
+root=/sys/firmware/devicetree/base
+names=()
+while IFS= read -r -d '' prop; do
+  name=$(tr -d '\000' < "$prop")
+  case "$name" in apple/mesacal-j*.bin) names+=("$name");; esac
+done < <(find "$root" -name firmware-name -print0)
+if ((${#names[@]} == 0)); then
+  echo 'No Mesa calibration property found; leaving SEP startup unchanged.'
+  exit 0
+fi
+mapfile -t names < <(printf '%s\n' "${names[@]}" | sort -u)
+[[ ${#names[@]} == 1 && ${names[0]} =~ ^apple/mesacal-j[0-9]+[a-z]?\.bin$ ]] || { echo 'Ambiguous Mesa firmware name' >&2; exit 1; }
+output=/usr/lib/firmware/${names[0]}
+if [[ -s "$output" && -f "$output" && ! -L "$output" ]]; then exit 0; fi
+[[ ! -e "$output" && ! -L "$output" ]] || { echo "Invalid existing calibration: $output; inspect manually" >&2; exit 1; }
+exec python3 /usr/lib/asahi-lts-touchid/extract-mesa-calibration.py /dev/disk/by-partlabel/iBootSystemContainer -o "$output"

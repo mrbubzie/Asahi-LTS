@@ -1,0 +1,10 @@
+[Unit]
+Description=Asahi LTS Secure Enclave
+ConditionPathExists=/dev/disk/by-partlabel/iBootSystemContainer
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/asahi-lts-prepare-touchid
+ExecStart=/usr/bin/modprobe apple_sep
+[Install]
+WantedBy=multi-user.target
